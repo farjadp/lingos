@@ -219,7 +219,7 @@ flowchart TD
 
 بخش‌هایی که دیگران ساخته‌اند مجوز خودشان را دارند و در این مخزن نیستند. `npm install` آن‌ها را همراه متن مجوزشان می‌آورد.
 
-- فونت‌ها: [Vazirmatn](https://github.com/rastikerdar/vazirmatn)، [Inter](https://github.com/rsms/inter) و [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) با SIL Open Font License 1.1.
+- فونت‌ها: [Vazirmatn](https://github.com/rastikerdar/vazirmatn) و [Inter](https://github.com/rsms/inter) در برنامهٔ وب و گوشی، و [Rubik](https://github.com/googlefonts/rubik) در وب‌سایت، همه با SIL Open Font License 1.1.
 - آیکن‌ها: [Lucide](https://lucide.dev) با ISC License. بعضی از Feather آمده‌اند، با MIT License.
 - زمان‌بندی مرور: [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) با MIT License.
 
