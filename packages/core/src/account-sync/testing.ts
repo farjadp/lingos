@@ -3,7 +3,7 @@ import { myWord } from "../mywords";
 import { newFsrsState, reviewCard, type Grade } from "../scheduler";
 import { planSync } from "../sync";
 import type { Attempt, Card, Deck, ErrorOccurrence, ErrorPattern, Exercise, Meta, ReviewEvent, Situation } from "../types";
-import { acknowledge, parseRecord, pendingRecords, recordKey, syncDevice, type DeviceRows, type SyncRecord, type SyncResult, type SyncState } from "./index";
+import { acknowledge, parseRecord, pendingRecords, recordKey, syncDevice, toSet, type DeviceRows, type MissingAnswer, type SyncRecord, type SyncResult, type SyncState } from "./index";
 
 /** Simulated devices for the tests. They save rows the way the web and phone apps do. */
 
@@ -37,6 +37,20 @@ export class Account {
   }
 }
 
+/** Keeps every package in order and refuses nothing. Now and then it joins the first ones into one. */
+export class Log {
+  packages: { seq: number; json: string }[] = [];
+  seq = 0;
+  since = (seen: number) => this.packages.filter((p) => p.seq > seen).flatMap((p) => (JSON.parse(p.json) as unknown[]).map(parseRecord));
+  push = (records: SyncRecord[]) => void this.packages.push({ seq: ++this.seq, json: JSON.stringify(records) });
+  tidy(count: number) {
+    const old = this.packages.splice(0, count);
+    if (!old.length) return;
+    const joined = toSet(old.flatMap((p) => (JSON.parse(p.json) as unknown[]).map(parseRecord)));
+    this.packages.unshift({ seq: old.at(-1)!.seq, json: JSON.stringify([...joined.values()]) });
+  }
+}
+
 type Content = Pick<typeof DEFAULT_CONTENT, "situation" | "deck">;
 
 export class Device {
@@ -44,7 +58,9 @@ export class Device {
   state: SyncState | null = null;
   seen = 0;
   last?: SyncResult;
-  constructor(readonly name: string, public now = START) {}
+  /** What this learner says when asked about things that are gone. */
+  meant?: MissingAnswer;
+  constructor(public name: string, public now = START) {}
 
   list = <T>(t: keyof DeviceRows) => (this.rows[t] ??= []) as unknown as T[];
   drop = (t: keyof DeviceRows, gone: (r: never) => boolean) => void (this.rows[t] = this.list<never>(t).filter((r) => !gone(r)));
@@ -166,8 +182,10 @@ export class Device {
   }
 
   /** One transaction: read, work out, save. */
-  step(remote: SyncRecord[] = [], add?: Map<string, SyncRecord>) {
-    const r = syncDevice({ state: this.state, rows: copy(this.rows), remote, add, clock: { device: this.name, now: new Date(this.now) } });
+  step(remote: SyncRecord[] = [], add?: Map<string, SyncRecord>, missing = this.meant) {
+    const r = syncDevice({ state: this.state, rows: copy(this.rows), remote, add, missing, clock: { device: this.name, now: new Date(this.now) } });
+    this.last = r;
+    if (r.confirm) return r;
     for (const [t, ids] of Object.entries(r.changes.del)) this.drop(t as "decks", (x: Record<string, string>) => ids.includes(x[t === "meta" ? "key" : "id"]));
     for (const [t, put] of Object.entries(r.changes.put)) {
       const key = t === "meta" ? "key" : "id";
@@ -176,18 +194,32 @@ export class Device {
       this.list<object>(t as "decks").push(...copy(put));
     }
     this.state = copy(r.state);
-    this.last = r;
     return r;
   }
   /** `lost`: the account took the changes, but the answer did not arrive. */
   sync(account: Account, o: { lost?: Rand; add?: Map<string, SyncRecord> } = {}) {
     const news = [...account.items.values()].filter((x) => x.rev > this.seen).map((x) => parseRecord(JSON.parse(x.json)));
-    this.seen = account.rev;
     const result = this.step(news, o.add);
+    if (result.confirm) return result;
+    this.seen = account.rev;
     const seen = this.seen;
     const sent = pendingRecords(this.state!).filter(() => !o.lost || o.lost() > 0.3).filter((r) => account.push(copy(r), seen));
     if (!o.lost || o.lost() > 0.5) this.state = acknowledge(this.state!, sent);
     return result;
+  }
+  /** The same with a log: save, fetch and join, then send everything that waits in one package. `race` runs between the last two. */
+  syncLog(log: Log, o: { lost?: Rand; race?: () => void } = {}) {
+    const results = [this.step()];
+    if (!results[0].confirm) results.push(this.step(log.since(this.seen)));
+    if (results.some((r) => r.confirm)) return results;
+    this.seen = log.seq;
+    o.race?.();
+    const sent = pendingRecords(this.state!);
+    if (sent.length && !(o.lost && o.lost() < 0.15)) {
+      log.push(copy(sent));
+      if (!o.lost || o.lost() > 0.2) this.state = acknowledge(this.state!, sent);
+    }
+    return results;
   }
 }
 

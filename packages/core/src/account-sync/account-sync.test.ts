@@ -201,7 +201,7 @@ describe("deletes", () => {
     b.say("again", chat);
     const { conflicts } = b.sync(account);
     expect(conflicts).toEqual(expect.arrayContaining([
-      { table: "cards", id, field: "front", kept: null, dropped: "changed", reason: "deleted" },
+      { table: "cards", id, field: "text", kept: null, dropped: { front: "changed", back: "f!" }, reason: "deleted" },
       expect.objectContaining({ table: "messages", dropped: "again", reason: "deleted" }),
     ]));
   });
@@ -432,9 +432,10 @@ describe("clocks", () => {
     a.sync(account);
     const { conflicts } = b.sync(account);
     expect(conflicts).toHaveLength(1);
-    expect([conflicts[0].kept, conflicts[0].dropped].sort()).toEqual(["from a", "from b"]);
+    const [kept, dropped] = [conflicts[0].kept, conflicts[0].dropped].map((x) => (x as Card).front);
+    expect([kept, dropped].sort()).toEqual(["from a", "from b"]);
     settle(account, a, b);
-    expect(card(a, id)!.front).toBe(conflicts[0].kept);
+    expect(card(a, id)!.front).toBe(kept);
     // Whoever changes it after seeing the result wins, whatever the clocks say.
     for (const d of [a, b, a]) {
       d.edit(id, { front: `again ${d.name}` });
