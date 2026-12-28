@@ -1,7 +1,7 @@
 "use client";
 
 import { Mic, Square } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { canListen, listen } from "@/lib/listen";
 import En from "./En";
 
@@ -31,6 +31,7 @@ export default function TryExercise({ goal, hint, sample, webAppUrl }: {
   const resultTitle = useRef<HTMLHeadingElement>(null);
   const sampleBox = useRef<HTMLDivElement>(null);
   const restarted = useRef(false);
+  const swappedAt = useRef(-Infinity);
   const mic = useRef<ReturnType<typeof listen> | null>(null);
 
   useEffect(() => () => mic.current?.cancel(), []);
@@ -68,10 +69,12 @@ export default function TryExercise({ goal, hint, sample, webAppUrl }: {
       return;
     }
     setMicError("");
+    swappedAt.current = e.timeStamp;
     setAnswer(first);
   }
 
-  function again() {
+  function again(e: MouseEvent) {
+    swappedAt.current = e.timeStamp;
     restarted.current = true;
     setText("");
     setHintOpen(false);
@@ -79,9 +82,22 @@ export default function TryExercise({ goal, hint, sample, webAppUrl }: {
     setAnswer(null);
   }
 
+  /** The form and the result take each other's place, so the second half of a double click would press whatever came under it. */
+  const swap = (children: ReactNode) => (
+    <div onClickCapture={(e) => {
+      // detail is 0 when the click comes from the keyboard, which cannot land on the wrong button.
+      if (e.detail > 0 && e.timeStamp - swappedAt.current < 500) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }}>
+      {children}
+    </div>
+  );
+
   if (answer !== null)
-    return (
-      <div>
+    return swap(
+      <>
         <h3 className="result-title" ref={resultTitle} tabIndex={-1}>جواب اولت ثبت شد. حالا مقایسه کن.</h3>
         <div className="pair">
           <div>
@@ -106,10 +122,10 @@ export default function TryExercise({ goal, hint, sample, webAppUrl }: {
             : <a className="btn" href="#how">بعدش چه می‌شود؟</a>}
           <button type="button" className="btn text" onClick={again}>از اول</button>
         </div>
-      </div>
+      </>,
     );
 
-  return (
+  return swap(
     <form noValidate className="work" onSubmit={submit}>
       <div>
         <p><b className="label">کار تو</b>{goal}</p>
@@ -155,6 +171,6 @@ export default function TryExercise({ goal, hint, sample, webAppUrl }: {
           {hasMic && " اگر میکروفن را بزنی، مرورگر شاید صدا را برای شرکت سازنده‌اش بفرستد."}
         </p>
       </div>
-    </form>
+    </form>,
   );
 }
