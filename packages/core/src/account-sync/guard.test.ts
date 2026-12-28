@@ -178,6 +178,16 @@ describe("delete everything when little ready-made content is left", () => {
     expect(c.a.sync(c.account).confirm).toEqual({ chats: { gone: 1, of: 1 }, messages: { gone: 1, of: 1 } });
   });
 
+  it("asks when one answer was all, and something new came after; is quiet when there was nothing", () => {
+    const { account, a } = pair((d) => void d.answer(`${sit}:base`, "ONLY"));
+    a.wipe(false);
+    a.card("new", "after");
+    expect(a.sync(account).confirm).toEqual({ attempts: { gone: 1, of: 1 } });
+    const c = pair(() => {});
+    c.a.wipe();
+    expect(c.a.sync(c.account).confirm).toBeNull();
+  });
+
   it.each([true, false])("asks a device that joins again after it (phone: %s)", (phone) => {
     const { account, a, b } = work(1);
     a.wipe(phone);
