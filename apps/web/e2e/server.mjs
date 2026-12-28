@@ -8,6 +8,8 @@ import path from "node:path";
 
 export const PASSWORD = "a long test password";
 export const KEY = "e2e-access-key-0123456789";
+/** The fake Claude service accepts only this key. */
+export const CLAUDE_KEY = "sk-ant-e2e-0123456789-wxyz";
 
 export async function startServer(port) {
   const tmp = mkdtempSync(path.join(tmpdir(), "lingos-e2e-"));
@@ -20,6 +22,10 @@ export async function startServer(port) {
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
+      if (req.url.startsWith("/claude/v1/models")) {
+        if (req.headers.authorization !== `Bearer ${CLAUDE_KEY}`) { res.statusCode = 401; return res.end("{}"); }
+        return res.end('{"data":[{"id":"claude-test","type":"model"}],"has_more":false}');
+      }
       if (req.url === "/models") return res.end('{"data":[{"id":"test-model"}]}');
       if (ai.down) { res.statusCode = 500; return res.end("{}"); }
       const system = JSON.parse(body).messages[0].content;
@@ -41,7 +47,8 @@ export async function startServer(port) {
     env: {
       ...process.env, NODE_ENV: "production", ADMIN_PASSWORD_HASH: hash, LINGOS_ACCESS_KEY: KEY,
       DATABASE_URL: process.env.E2E_DATABASE_URL ?? "", LINGOS_DATA_DIR: path.join(tmp, "db"),
-      OPENAI_API_KEY: "fake", GEMINI_API_KEY: "", OPENAI_BASE_URL: `http://127.0.0.1:${mock.address().port}`,
+      OPENAI_API_KEY: "fake", GEMINI_API_KEY: "", ANTHROPIC_API_KEY: "",
+      ANTHROPIC_BASE_URL: `http://127.0.0.1:${mock.address().port}/claude`, OPENAI_BASE_URL: `http://127.0.0.1:${mock.address().port}`,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

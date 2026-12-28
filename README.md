@@ -51,7 +51,7 @@ Open http://localhost:3000 for the app and http://localhost:3000/admin for the a
 
 ## AI (optional)
 
-Put `OPENAI_API_KEY` or `GEMINI_API_KEY` in `apps/web/.env.local`, then restart the server (Docker: `docker compose up -d`). In the admin panel choose the models, test the connection and turn AI on. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
+Open http://localhost:3000/admin/ai and enter a key for OpenAI, Google Gemini or Claude. One is enough. Then choose the models, test the connection and turn AI on. Keys are saved encrypted, and the secret that opens them stays in `apps/web/.env.local`. If you change `LINGOS_ACCESS_KEY`, enter the keys again. You can also set `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in that file. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
 
 Without AI, practice, review, dictionary and ready-made sentences all work.
 

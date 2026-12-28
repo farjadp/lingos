@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { KEY, PASSWORD, startServer } from "./server.mjs";
+import { CLAUDE_KEY, KEY, PASSWORD, startServer } from "./server.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
@@ -128,13 +128,28 @@ try {
   ok("AI needs a key", (await call("translate", { text: "x" })).status === 401);
   ok("AI is off at first", (await call("translate", { text: "x" }, auth)).status === 503);
   await a.goto(`${B}/admin/ai`);
+  const claude = a.locator("form", { has: a.locator("#anthropic-key") });
+  await a.fill("#anthropic-key", "sk-ant-this-is-a-wrong-key");
+  await claude.getByLabel("ذخیرهٔ کلید").click();
+  await claude.getByText("کلید پذیرفته نشد").waitFor();
+  ok("a rejected key is not saved", await claude.getByText("کلید ندارد").isVisible());
+  await a.fill("#anthropic-key", CLAUDE_KEY);
+  await claude.getByLabel("ذخیرهٔ کلید").click();
+  await claude.getByText("کلید ذخیره شد").waitFor();
+  ok("a good key is saved and the field is emptied", (await a.inputValue("#anthropic-key")) === "");
+  await a.reload();
+  ok("only the end of a saved key comes back", (await claude.getByText("wxyz").isVisible()) && !(await a.content()).includes(CLAUDE_KEY));
+  await shot(a, "admin-keys");
+  await claude.getByText("پاک کردن کلید").click();
+  await claude.getByText("کلید پاک شد").waitFor();
+  ok("a key can be removed", await claude.getByText("کلید ندارد").isVisible());
   await a.click("text=گرفتن فهرست مدل‌ها");
   await a.waitForSelector("text=۱ مدل پیدا شد");
   for (const k of ["chat", "analysis", "vision"]) await a.fill(`#${k}-m`, "test-model");
   await a.locator("text=آزمایش اتصال").first().click();
   await a.waitForSelector("text=وصل شد");
   await a.check("input[type=checkbox]");
-  await a.click("button:text-is('ذخیره')");
+  await a.click(".savebar button");
   await a.waitForSelector("text=ذخیره شد");
   await shot(a, "admin-ai");
   ok("admin page never shows a key", !(await a.content()).includes("fake") && !(await a.content()).includes(KEY));

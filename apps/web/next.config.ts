@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   // PGlite loads its WASM files from disk, so it must not be bundled.
   serverExternalPackages: ["@electric-sql/pglite", "postgres"],
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
+  // Development logs would print form values, and those can be passwords and API keys.
+  logging: { serverFunctions: false },
   poweredByHeader: false,
   async headers() {
     return [

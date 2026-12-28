@@ -20,7 +20,7 @@ Personal English practice for a Persian speaker, built around real work moments.
 
 1. Learner answers, reviews and chats stay on the device. The server stores content, settings, history of content changes and AI usage counts, never learner text.
 2. Text, sound or photos leave the device only after the learner presses a button that says so.
-3. API keys live in server environment variables. Never in the database, the client, a log or this repository.
+3. API keys come from server environment variables or from `/admin/ai`. Keys typed there are stored encrypted (`apps/web/src/server/keys.ts`), and the secret stays in the environment. Never send a saved key to the client, and never put one in a log, an export or this repository.
 4. The first answer to an exercise is never overwritten. AI never shows before it and never scores for the learner.
 5. Every admin page, action and route calls `requireAdmin()` itself.
 6. Never edit a shipped migration. Add a new one. Run server tests on the local database and, with `TEST_DATABASE_URL`, on real PostgreSQL.

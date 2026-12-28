@@ -8,6 +8,7 @@ import {
   restoreAudit, saveContent, type SaveResult,
 } from "./content";
 import { openDatabase, type Database } from "./db";
+import { getKey, keyStates, removeKey, saveKey, type Provider } from "./keys";
 
 // TEST_DATABASE_URL runs the same tests on a real, empty PostgreSQL database.
 let db: Database;
@@ -125,8 +126,9 @@ describe("admin login", () => {
 describe("ai", () => {
   let mock: Server;
   let last: { url: string; auth: unknown; body: string };
+  let stop = "end_turn";
   let answer: { status: number; text: string } = { status: 200, text: '{"ok":true}' };
-  const settings = (provider: "openai" | "gemini", dailyLimit = 1000): AiSettings => {
+  const settings = (provider: Provider, dailyLimit = 1000): AiSettings => {
     const s = { provider, model: "m-1" };
     return { enabled: true, chat: s, analysis: s, vision: s, dailyLimit };
   };
@@ -142,6 +144,9 @@ describe("ai", () => {
         else if (url === "/openai/models") res.end('{"data":[{"id":"m-2"},{"id":"m-1"}]}');
         else if (url.startsWith("/gemini/models?"))
           res.end('{"models":[{"name":"models/g-1","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}');
+        else if (url.startsWith("/anthropic/v1/models")) res.end('{"data":[{"id":"c-1","type":"model"}],"has_more":false}');
+        else if (url.startsWith("/anthropic"))
+          res.end(JSON.stringify({ type: "message", role: "assistant", stop_reason: stop, content: [{ type: "thinking", thinking: "", signature: "x" }, { type: "text", text: answer.text }], usage: { input_tokens: 7, output_tokens: 3 } }));
         else if (url.startsWith("/openai"))
           res.end(JSON.stringify({ choices: [{ message: { content: answer.text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }));
         else res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer.text }] } }] }));
@@ -151,6 +156,8 @@ describe("ai", () => {
     const { port } = mock.address() as { port: number };
     process.env.OPENAI_BASE_URL = `http://127.0.0.1:${port}/openai`;
     process.env.GEMINI_BASE_URL = `http://127.0.0.1:${port}/gemini`;
+    process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${port}/anthropic`;
+    process.env.ANTHROPIC_API_KEY = "test-anthropic";
     process.env.OPENAI_API_KEY = "test-openai";
     process.env.GEMINI_API_KEY = "test-gemini";
   });
@@ -161,15 +168,16 @@ describe("ai", () => {
     expect((await getAiSettings(db)).enabled).toBe(false);
     await expect(runAi(db, "translate", tr, "c")).rejects.toThrow("روشن نشده");
   });
-  it("lists models from the provider and tests both", async () => {
-    expect(await listModels("openai")).toEqual(["m-1", "m-2"]);
-    expect(await listModels("gemini")).toEqual(["g-1"]);
-    for (const provider of ["openai", "gemini"] as const) {
-      expect((await testModel({ provider, model: "m-1" })).ms).toBeGreaterThanOrEqual(0);
+  it("lists models from the provider and tests them", async () => {
+    expect(await listModels(db, "openai")).toEqual(["m-1", "m-2"]);
+    expect(await listModels(db, "gemini")).toEqual(["g-1"]);
+    expect(await listModels(db, "anthropic")).toEqual(["c-1"]);
+    for (const provider of ["openai", "gemini", "anthropic"] as const) {
+      expect((await testModel(db, { provider, model: "m-1" })).ms).toBeGreaterThanOrEqual(0);
       expect(last.auth).toContain(`test-${provider}`);
     }
   });
-  it.each(["openai", "gemini"] as const)("translates through %s and counts tokens, not text", async (p) => {
+  it.each(["openai", "gemini", "anthropic"] as const)("translates through %s and counts tokens, not text", async (p) => {
     await saveAiSettings(db, settings(p));
     answer = { status: 200, text: '```json\n{"direction":"fa-en","translation":"Could we push it back?"}\n```' };
     expect((await runAi(db, "translate", tr, p)).translation).toBe("Could we push it back?");
@@ -179,11 +187,55 @@ describe("ai", () => {
   });
   it("sends a photo in each provider's shape", async () => {
     answer = { status: 200, text: '{"summaryFa":"کتری","words":[{"en":"kettle","fa":"کتری"}]}' };
-    for (const [p, part] of [["openai", "image_url"], ["gemini", "inlineData"]] as const) {
+    for (const [p, part] of [["openai", "image_url"], ["gemini", "inlineData"], ["anthropic", "media_type"]] as const) {
       await saveAiSettings(db, settings(p));
       await runAi(db, "photo", { image: "data:image/jpeg;base64,AAAA", mode: "object" }, `photo-${p}`);
       expect(last.body).toContain(part);
     }
+  });
+  it("gives Claude the learner's side first, and explains a refusal", async () => {
+    await saveAiSettings(db, settings("anthropic"));
+    answer = { status: 200, text: '{"reply":"Hi","correction":null}' };
+    const chat = { partner: DEFAULT_CONTENT.partner[0], history: [{ role: "partner" as const, text: "Hello!" }], message: "hi" };
+    await runAi(db, "chat", chat, "claude");
+    const sent = JSON.parse(last.body);
+    expect(sent.messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(sent.messages[1].content).toBe("Hello!");
+    stop = "refusal";
+    await expect(runAi(db, "chat", chat, "claude")).rejects.toThrow("جواب نداد");
+    stop = "end_turn";
+    answer = { status: 401, text: "" };
+    const e = await runAi(db, "chat", chat, "claude").catch((x: Error) => x.message);
+    expect(e).toContain("کد 401");
+    expect(e).not.toContain("secret");
+    await db.query("delete from ai_usage");
+    await saveAiSettings(db, settings("gemini"));
+  });
+  it("keeps a key from the panel encrypted, and prefers it", async () => {
+    const access = process.env.LINGOS_ACCESS_KEY;
+    delete process.env.LINGOS_ACCESS_KEY;
+    await expect(saveKey(db, "openai", "sk-typed-in-panel-1234")).rejects.toThrow();
+    process.env.LINGOS_ACCESS_KEY = "k".repeat(32);
+    await saveKey(db, "openai", "sk-typed-in-panel-1234");
+    await saveKey(db, "gemini", "gm-typed-in-panel-5678");
+    expect(await getKey(db, "openai")).toBe("sk-typed-in-panel-1234");
+    expect((await keyStates(db)).openai).toEqual({ from: "panel", hint: "1234" });
+    const stored = JSON.stringify([await db.query("select * from settings"), await db.query("select * from audit")]);
+    expect(stored).not.toContain("typed-in-panel");
+    expect(JSON.stringify(await exportContent(db))).not.toContain("sealed");
+    // One service's sealed key does not open as another's.
+    await db.query(`update settings set value = jsonb_set(value, '{anthropic}', value->'openai') where key = 'ai_keys'`);
+    expect(await getKey(db, "anthropic")).toBe("test-anthropic");
+    // A new access key cannot open old ones: fall back to the server's key, or say it is lost.
+    process.env.LINGOS_ACCESS_KEY = "z".repeat(32);
+    expect(await getKey(db, "openai")).toBe("test-openai");
+    delete process.env.OPENAI_API_KEY;
+    expect((await keyStates(db)).openai).toEqual({ from: "lost" });
+    process.env.OPENAI_API_KEY = "test-openai";
+    for (const p of ["openai", "gemini", "anthropic"] as const) await removeKey(db, p);
+    expect((await keyStates(db)).openai).toEqual({ from: "server" });
+    if (access === undefined) delete process.env.LINGOS_ACCESS_KEY;
+    else process.env.LINGOS_ACCESS_KEY = access;
   });
   it("rejects a broken answer and hides the provider's error text", async () => {
     answer = { status: 200, text: "not json" };

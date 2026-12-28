@@ -12,6 +12,7 @@
     "e2e": "node e2e/run.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.4",
     "@fontsource-variable/inter": "^6.0.1",
     "@fontsource-variable/vazirmatn": "^6.0.1",

@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
-  AiError, aiSettingsSchema, listModels, PROVIDERS, saveAiSettings, testModel, type AiSettings, type Provider,
+  AiError, aiSettingsSchema, listModels, saveAiSettings, testModel, type AiSettings,
 } from "@/server/ai";
 import { clientAddress, COOKIE, requireAdmin, setSession } from "@/server/auth";
 import { login, logout } from "@/server/auth-core";
@@ -13,6 +13,9 @@ import {
   deleteContent, importContent, restoreAudit, saveContent, type ImportReport, type SaveResult, type Status,
 } from "@/server/content";
 import { getDb } from "@/server/db";
+import {
+  canStoreKeys, keyStates, looksLikeKey, PROVIDERS, removeKey, saveKey, type KeyState, type Provider,
+} from "@/server/keys";
 
 export async function loginAction(_prev: string, form: FormData): Promise<string> {
   const password = String(form.get("password") ?? "").slice(0, 500);
@@ -75,15 +78,50 @@ async function attempt<T>(fn: () => Promise<T>): Promise<Outcome<T>> {
 const isProvider = (p: unknown): p is Provider => PROVIDERS.includes(p as Provider);
 
 export async function modelsAction(provider: Provider): Promise<Outcome<string[]>> {
-  await requireAdmin();
+  const db = await requireAdmin();
   if (!isProvider(provider)) return { ok: false, message: "سرویس شناخته نشد." };
-  return attempt(() => listModels(provider));
+  return attempt(() => listModels(db, provider));
+}
+
+/** Checks the key with the service first. A key it rejects is not saved. The key is never sent back. */
+export async function saveKeyAction(
+  provider: Provider, value: string,
+): Promise<Outcome<{ state: KeyState; models: string[]; note: string }>> {
+  const db = await requireAdmin();
+  if (!isProvider(provider)) return { ok: false, message: "سرویس شناخته نشد." };
+  if (!canStoreKeys()) return { ok: false, message: "اول روی سرور رمز ادمین را تنظیم کن تا کلید دسترسی ساخته شود." };
+  const key = String(value).trim();
+  if (!looksLikeKey(key)) return { ok: false, message: "این شبیه کلید نیست. کل کلید را بدون فاصله کپی کن." };
+  let models: string[] = [];
+  let note = "";
+  try {
+    models = await listModels(db, provider, key);
+  } catch (e) {
+    if (!(e instanceof AiError)) return { ok: false, message: "جواب سرویس درست نبود. ذخیره نشد." };
+    // Gemini answers 400 for a wrong key.
+    if (e.providerStatus === 401 || (provider === "gemini" && e.providerStatus === 400))
+      return { ok: false, message: `${e.message} ذخیره نشد.` };
+    note = `ولی هنوز آزموده نشده: ${e.message}`;
+  }
+  return attempt(async () => {
+    await saveKey(db, provider, key);
+    return { state: (await keyStates(db))[provider], models, note };
+  });
+}
+
+export async function removeKeyAction(provider: Provider): Promise<Outcome<KeyState>> {
+  const db = await requireAdmin();
+  if (!isProvider(provider)) return { ok: false, message: "سرویس شناخته نشد." };
+  return attempt(async () => {
+    await removeKey(db, provider);
+    return (await keyStates(db))[provider];
+  });
 }
 
 export async function testAction(provider: Provider, model: string): Promise<Outcome<{ ms: number }>> {
-  await requireAdmin();
+  const db = await requireAdmin();
   if (!isProvider(provider)) return { ok: false, message: "سرویس شناخته نشد." };
-  return attempt(() => testModel({ provider, model: String(model).trim() }));
+  return attempt(() => testModel(db, { provider, model: String(model).trim() }));
 }
 
 export async function saveAiAction(value: AiSettings): Promise<Outcome<null>> {

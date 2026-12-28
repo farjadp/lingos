@@ -1,14 +1,12 @@
 import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
 import {
   ACCENT_FA, AI_TASKS, FORMALITY_FA, type AiReply, type AiTask,
 } from "@lingos/core";
 import { z } from "zod";
 import { audit } from "./content";
 import { json, type Database } from "./db";
-
-export const PROVIDERS = ["openai", "gemini"] as const;
-export type Provider = (typeof PROVIDERS)[number];
-export const PROVIDER_LABEL: Record<Provider, string> = { openai: "OpenAI", gemini: "Google Gemini" };
+import { getKey, PROVIDER_LABEL, PROVIDERS, type Provider } from "./keys";
 
 const slot = z.object({ provider: z.enum(PROVIDERS), model: z.string().trim().max(120) });
 export const aiSettingsSchema = z.object({
@@ -46,25 +44,53 @@ export async function saveAiSettings(db: Database, value: AiSettings) {
   });
 }
 
-const KEY_ENV: Record<Provider, string> = { openai: "OPENAI_API_KEY", gemini: "GEMINI_API_KEY" };
-const key = (p: Provider) => process.env[KEY_ENV[p]]?.trim() || "";
-export const hasKey = (p: Provider) => key(p) !== "";
-const base = (p: Provider) =>
+/** OpenAI and Gemini are called over HTTP. Claude goes through its own SDK. */
+type HttpProvider = Exclude<Provider, "anthropic">;
+const base = (p: HttpProvider) =>
   p === "openai"
     ? process.env.OPENAI_BASE_URL || "https://api.openai.com/v1"
     : process.env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com/v1beta";
 
 /** An error whose message is safe and useful to show. */
 export class AiError extends Error {
-  constructor(message: string, readonly status = 502) {
+  /** `providerStatus` is the HTTP code the AI service gave, if it answered. */
+  constructor(message: string, readonly status = 502, readonly providerStatus?: number) {
     super(message);
   }
 }
 
-async function send(p: Provider, path: string, body?: unknown, ms = 45_000) {
-  if (!hasKey(p)) throw new AiError(`کلید ${PROVIDER_LABEL[p]} روی سرور تنظیم نشده است.`, 503);
+const slow = () => new AiError("سرویس دیر جواب داد. دوباره امتحان کن.", 504);
+const offline = (p: Provider) => new AiError(`به ${PROVIDER_LABEL[p]} وصل نشدم.`);
+/** The provider's own text can hold account details, so only the code is shown. */
+function refused(p: Provider, status: number) {
+  const why =
+    status === 401 || status === 403 ? "کلید پذیرفته نشد"
+    : status === 404 ? "این مدل پیدا نشد"
+    : status === 429 ? "سهمیه یا سرعت درخواست تمام شده است"
+    : "درخواست پذیرفته نشد";
+  return new AiError(`${PROVIDER_LABEL[p]}: ${why} (کد ${status}).`, 502, status);
+}
+
+async function needKey(db: Database, p: Provider) {
+  const key = await getKey(db, p);
+  if (!key) throw new AiError(`کلید ${PROVIDER_LABEL[p]} هنوز وارد نشده است.`, 503);
+  return key;
+}
+
+async function claude<T>(key: string, ms: number, call: (c: Anthropic) => Promise<T>): Promise<T> {
+  try {
+    return await call(new Anthropic({ apiKey: key, authToken: null, timeout: ms, maxRetries: 0 }));
+  } catch (e) {
+    if (e instanceof Anthropic.APIConnectionTimeoutError) throw slow();
+    if (e instanceof Anthropic.APIConnectionError) throw offline("anthropic");
+    if (e instanceof Anthropic.APIError && e.status) throw refused("anthropic", e.status);
+    throw e;
+  }
+}
+
+async function send(p: HttpProvider, key: string, path: string, body?: unknown, ms = 45_000) {
   const auth: Record<string, string> =
-    p === "openai" ? { authorization: `Bearer ${key(p)}` } : { "x-goog-api-key": key(p) };
+    p === "openai" ? { authorization: `Bearer ${key}` } : { "x-goog-api-key": key };
   let res: Response;
   try {
     res = await fetch(base(p) + path, {
@@ -75,23 +101,22 @@ async function send(p: Provider, path: string, body?: unknown, ms = 45_000) {
       cache: "no-store",
     });
   } catch (e) {
-    if ((e as Error).name === "TimeoutError") throw new AiError("سرویس دیر جواب داد. دوباره امتحان کن.", 504);
-    throw new AiError(`به ${PROVIDER_LABEL[p]} وصل نشدم.`);
+    throw (e as Error).name === "TimeoutError" ? slow() : offline(p);
   }
-  if (!res.ok) {
-    // The provider's own text can hold account details, so only the code is shown.
-    const why =
-      res.status === 401 || res.status === 403 ? "کلید پذیرفته نشد"
-      : res.status === 404 ? "این مدل پیدا نشد"
-      : res.status === 429 ? "سهمیه یا سرعت درخواست تمام شده است"
-      : "درخواست پذیرفته نشد";
-    throw new AiError(`${PROVIDER_LABEL[p]}: ${why} (کد ${res.status}).`);
-  }
+  if (!res.ok) throw refused(p, res.status);
   return res.json();
 }
 
-export async function listModels(p: Provider): Promise<string[]> {
-  const r = await send(p, p === "openai" ? "/models" : "/models?pageSize=200", undefined, 15_000);
+/** `key` is given to check a new key before it is saved. */
+export async function listModels(db: Database, p: Provider, key?: string): Promise<string[]> {
+  key ??= await needKey(db, p);
+  if (p === "anthropic")
+    return claude(key, 15_000, async (c) => {
+      const ids: string[] = [];
+      for await (const m of c.models.list({ limit: 100 })) ids.push(m.id);
+      return ids.sort();
+    });
+  const r = await send(p, key, p === "openai" ? "/models" : "/models?pageSize=200", undefined, 15_000);
   const ids: string[] =
     p === "openai"
       ? (r.data ?? []).map((m: { id: string }) => m.id)
@@ -113,11 +138,35 @@ interface Completion {
 }
 
 async function complete(
-  s: { provider: Provider; model: string }, system: string, turns: Turn[], image?: string,
+  db: Database, s: { provider: Provider; model: string }, system: string, turns: Turn[], image?: string,
 ): Promise<Completion> {
   if (!s.model) throw new AiError("هنوز مدلی در پنل ادمین انتخاب نشده است.", 503);
+  const key = await needKey(db, s.provider);
+  const img = image && /^data:([^;]+);base64,(.+)$/.exec(image);
+  if (s.provider === "anthropic") {
+    const messages = turns.map((t, i): Anthropic.MessageParam => ({
+      role: t.role,
+      content:
+        img && i === turns.length - 1
+          ? [
+              { type: "image", source: { type: "base64", media_type: img[1] as "image/jpeg", data: img[2] } },
+              { type: "text", text: t.text },
+            ]
+          : t.text,
+    }));
+    // A chat starts with the partner's line, but Claude needs the learner's side first.
+    if (messages[0].role === "assistant") messages.unshift({ role: "user", content: "(The chat starts.)" });
+    // No thinking or effort setting: the admin can pick any model, and older ones refuse them.
+    const r = await claude(key, 45_000, (c) =>
+      c.messages.create({ model: s.model, max_tokens: 16_000, system, messages }));
+    if (r.stop_reason === "refusal") throw new AiError("مدل به این متن جواب نداد. متن را عوض کن یا مدل دیگری انتخاب کن.");
+    return {
+      text: r.content.map((b) => (b.type === "text" ? b.text : "")).join(""),
+      input: r.usage.input_tokens, output: r.usage.output_tokens,
+    };
+  }
   if (s.provider === "openai") {
-    const r = await send("openai", "/chat/completions", {
+    const r = await send("openai", key, "/chat/completions", {
       model: s.model,
       response_format: { type: "json_object" },
       messages: [
@@ -136,8 +185,7 @@ async function complete(
       input: r.usage?.prompt_tokens, output: r.usage?.completion_tokens,
     };
   }
-  const img = image && /^data:([^;]+);base64,(.+)$/.exec(image);
-  const r = await send("gemini", `/models/${encodeURIComponent(s.model)}:generateContent`, {
+  const r = await send("gemini", key, `/models/${encodeURIComponent(s.model)}:generateContent`, {
     systemInstruction: { parts: [{ text: system }] },
     generationConfig: { responseMimeType: "application/json" },
     contents: turns.map((t, i) => ({
@@ -154,11 +202,20 @@ async function complete(
   };
 }
 
+/** Some models wrap JSON in a code fence. */
+function parseReply(text: string): unknown {
+  try {
+    return JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+  } catch {
+    return null;
+  }
+}
+
 /** Short call used by the "test connection" button. */
-export async function testModel(s: { provider: Provider; model: string }) {
+export async function testModel(db: Database, s: { provider: Provider; model: string }) {
   const start = Date.now();
-  const r = await complete(s, 'Reply only with the JSON object {"ok": true}.', [{ role: "user", text: "ping" }]);
-  if (JSON.parse(r.text)?.ok !== true) throw new AiError("مدل جواب داد، ولی قالب جواب درست نبود.");
+  const r = await complete(db, s, 'Reply only with the JSON object {"ok": true}.', [{ role: "user", text: "ping" }]);
+  if ((parseReply(r.text) as { ok?: unknown } | null)?.ok !== true) throw new AiError("مدل جواب داد، ولی قالب جواب درست نبود.");
   return { ms: Date.now() - start };
 }
 
@@ -253,13 +310,9 @@ export async function runAi<T extends AiTask>(
   let ok = false;
   try {
     const b = BUILD[task](input as never);
-    done = await complete(s, b.system, b.turns, b.image);
-    let raw: unknown;
-    try {
-      raw = JSON.parse(done.text.replace(/^```(?:json)?\s*|\s*```$/g, ""));
-    } catch {
-      throw new AiError("جواب مدل قابل خواندن نبود. دوباره امتحان کن.");
-    }
+    done = await complete(db, s, b.system, b.turns, b.image);
+    const raw = parseReply(done.text);
+    if (raw === null) throw new AiError("جواب مدل قابل خواندن نبود. دوباره امتحان کن.");
     const p = AI_TASKS[task].reply.safeParse(raw);
     if (!p.success) throw new AiError("جواب مدل کامل نبود. دوباره امتحان کن.");
     ok = true;

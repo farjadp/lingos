@@ -1,13 +1,14 @@
 import { CONTENT_KINDS, fa } from "@lingos/core";
 import Link from "next/link";
 import { KIND_FA } from "@/components/admin/labels";
-import { getAiSettings, hasKey, PROVIDER_LABEL, PROVIDERS, usageToday } from "@/server/ai";
+import { getAiSettings, usageToday } from "@/server/ai";
 import { requireAdmin } from "@/server/auth";
 import { countContent } from "@/server/content";
+import { keyStates, PROVIDER_LABEL, PROVIDERS } from "@/server/keys";
 
 export default async function Dashboard() {
   const db = await requireAdmin();
-  const [counts, ai, use] = await Promise.all([countContent(db), getAiSettings(db), usageToday(db)]);
+  const [counts, ai, use, keys] = await Promise.all([countContent(db), getAiSettings(db), usageToday(db), keyStates(db)]);
   return (
     <>
       <h1>نمای کلی</h1>
@@ -27,12 +28,15 @@ export default async function Dashboard() {
       <h2 className="section">وضعیت سرور</h2>
       <ul className="card list">
         <li className="row between"><span>دیتابیس</span><span>{db.engine === "postgres" ? "PostgreSQL" : "محلی، روی همین دستگاه"}</span></li>
-        {PROVIDERS.map((p) => (
-          <li key={p} className="row between">
-            <span>کلید {PROVIDER_LABEL[p]}</span>
-            <span className={`tag ${hasKey(p) ? "ok" : ""}`}>{hasKey(p) ? "تنظیم شده" : "ندارد"}</span>
-          </li>
-        ))}
+        {PROVIDERS.map((p) => {
+          const has = keys[p].from === "panel" || keys[p].from === "server";
+          return (
+            <li key={p} className="row between">
+              <span>کلید {PROVIDER_LABEL[p]}</span>
+              <span className={`tag ${has ? "ok" : ""}`}>{has ? "تنظیم شده" : "ندارد"}</span>
+            </li>
+          );
+        })}
         <li className="row between"><span>هوش مصنوعی برای زبان‌آموز</span><Link href="/admin/ai">{ai.enabled ? "روشن" : "خاموش"}</Link></li>
         <li className="row between">
           <span>درخواست‌های ۲۴ ساعت گذشته</span>
