@@ -11,10 +11,12 @@ const here = (...p: string[]) => path.join(import.meta.dirname, ...p);
 const out = path.resolve(process.env.LINGOS_STATIC_OUT ?? here("../build/out"));
 
 /** Nothing but this address and the three AI services. No inline script and no inline style sheet.
- * Do not loosen it: the learner's AI key can be in this browser. The one exception is style attributes: the browser's own
- * command for coloured text in the card editor writes them, and without it Chrome refuses the colours. */
+ * Do not loosen it: the learner's AI key can be in this browser. */
 const POLICY = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self'", "style-src-attr 'unsafe-inline'", "font-src 'self'",
+  "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
+  // The one exception, for style="" on an element only, never for scripts or style sheets. The card editor colours text
+  // with the browser's own command (packages/core/src/richbox.ts). It writes style attributes, and Chrome refuses them without this.
+  "style-src-attr 'unsafe-inline'",
   "img-src 'self' data: blob:", "media-src 'self' data: blob:", "manifest-src 'self'", "worker-src 'self'",
   "connect-src 'self' https://api.openai.com https://generativelanguage.googleapis.com https://api.anthropic.com",
   "base-uri 'none'", "form-action 'none'",
