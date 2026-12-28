@@ -1,36 +1,56 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LingOS
 
-## Getting Started
+Practise English for real work moments. Persian interface. Admin panel, web app and mobile app.
 
-First, run the development server:
+1. Save a moment when you could not find the words.
+2. Answer first. Hints, samples and AI stay closed until you do.
+3. Fix one thing and send useful phrases to spaced review (FSRS).
+4. Try the same skill in a new situation. That score is what counts.
+
+It also has a dictionary, sentences for different audiences, conversation partners, and photo vocabulary.
+
+## Run it
+
+Needs Node.js 20.19 or newer.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Set the admin password. It also makes an access key for the AI parts. Only a hash of the password is saved, in `apps/web/.env.local`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run admin:password
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm run build
+```
 
-## Learn More
+```bash
+npm start
+```
 
-To learn more about Next.js, take a look at the following resources:
+Open http://localhost:3000 for the app and http://localhost:3000/admin for the admin panel. Content is kept in a small local database in `apps/web/.data`. For PostgreSQL, set `DATABASE_URL`. All settings are in `apps/web/.env.example`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## AI (optional)
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Put `OPENAI_API_KEY` or `GEMINI_API_KEY` in `apps/web/.env.local` and restart. In the admin panel choose the models, test the connection and turn AI on. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
 
-## Deploy on Vercel
+Without AI, practice, review, dictionary and ready-made sentences all work.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Mobile
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run mobile
+```
+
+Scan the code with Expo Go. In the app settings, enter the address of your server, for example `http://192.168.1.10:3000`.
+
+## Your data
+
+Answers, cards and chats stay in your browser or phone. There is no automatic sync: move them with a backup file from Settings. The server keeps only shared content, settings and AI usage counts. Text and photos are sent to an AI provider only when you press the button for it. Speech to text on the web uses your browser's own service.
+
+## Project
+
+`apps/web` (Next.js), `apps/mobile` (Expo), `packages/core` (shared logic). Rules and commands for contributors and agents are in `CLAUDE.md`.

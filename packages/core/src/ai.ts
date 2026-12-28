@@ -1,0 +1,109 @@
+import { z } from "zod";
+import { partnerSchema } from "./content";
+
+/** Requests and answers for /api/ai/*. Web, mobile and server share these. */
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+export const chatRequest = z.object({
+  partner: partnerSchema,
+  history: z
+    .array(z.object({ role: z.enum(["user", "partner"]), text: z.string().max(4000) }))
+    .max(40),
+  message: text(2000),
+});
+export const chatReply = z.object({
+  reply: z.string().min(1),
+  correction: z.string().nullish(),
+});
+
+export const coachRequest = z.object({
+  partnerRole: z.string().max(200),
+  history: chatRequest.shape.history.min(2),
+});
+export const coachReply = z.object({
+  idea: z.string(),
+  rewrite: z.object({ original: z.string(), better: z.string(), why: z.string() }).nullish(),
+  phrases: z.array(z.object({ en: z.string(), fa: z.string() })).max(5).default([]),
+});
+
+export const translateRequest = z.object({
+  text: text(1000),
+  audience: z.string().trim().max(100).optional(),
+});
+export const translateReply = z.object({
+  direction: z.enum(["fa-en", "en-fa"]),
+  translation: z.string().min(1),
+  note: z.string().nullish(),
+  alternatives: z
+    .array(z.object({ audience: z.string(), en: z.string(), fa: z.string(), why: z.string() }))
+    .max(4)
+    .default([]),
+});
+
+export const feedbackRequest = z.object({
+  question: text(1000),
+  goal: text(1000),
+  answer: text(3000),
+  transfer: z.boolean(),
+});
+export const feedbackReply = z.object({
+  understood: z.string(),
+  change: z.string(),
+  why: z.string(),
+  example: z.string(),
+  suggestedScore: z.union([z.literal(0), z.literal(1), z.literal(2)]).nullish(),
+});
+
+export const photoRequest = z.object({
+  /** JPEG, PNG or WebP as a data URL, already made smaller on the device. */
+  image: z
+    .string()
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
+    .max(3_000_000),
+  mode: z.enum(["object", "text"]),
+});
+export const photoReply = z.object({
+  summaryFa: z.string(),
+  textEn: z.string().nullish(),
+  words: z
+    .array(z.object({ en: z.string().min(1), fa: z.string().min(1), example: z.string().nullish() }))
+    .max(12),
+});
+
+export const AI_TASKS = {
+  chat: { request: chatRequest, reply: chatReply, model: "chat" },
+  coach: { request: coachRequest, reply: coachReply, model: "analysis" },
+  translate: { request: translateRequest, reply: translateReply, model: "chat" },
+  feedback: { request: feedbackRequest, reply: feedbackReply, model: "analysis" },
+  photo: { request: photoRequest, reply: photoReply, model: "vision" },
+} as const;
+
+export type AiTask = keyof typeof AI_TASKS;
+export type AiRequest<T extends AiTask> = z.input<(typeof AI_TASKS)[T]["request"]>;
+export type AiReply<T extends AiTask> = z.output<(typeof AI_TASKS)[T]["reply"]>;
+export const isAiTask = (t: string): t is AiTask => t in AI_TASKS;
+
+/** One client for web and mobile. `base` is "" on the web. */
+export async function callAi<T extends AiTask>(
+  task: T,
+  body: AiRequest<T>,
+  opts: { base?: string; accessKey?: string } = {},
+): Promise<AiReply<T>> {
+  let res: Response;
+  try {
+    res = await fetch(`${opts.base ?? ""}/api/ai/${task}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(opts.accessKey ? { authorization: `Bearer ${opts.accessKey}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("به سرور وصل نشدم. متن تو همین‌جا مانده است.");
+  }
+  const json = (await res.json().catch(() => null)) as { error?: string } | null;
+  if (!res.ok || !json) throw new Error(json?.error ?? "سرویس جواب نداد. دوباره امتحان کن.");
+  return json as AiReply<T>;
+}

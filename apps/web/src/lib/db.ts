@@ -1,0 +1,41 @@
+import type {
+  Attempt, Card, Chat, ChatMessage, ContentBundle, Deck, ErrorOccurrence, ErrorPattern, Exercise, Meta,
+  ReviewEvent, Situation,
+} from "@lingos/core";
+import Dexie, { type EntityTable } from "dexie";
+
+export type { Attempt, Card, Deck, ErrorOccurrence } from "@lingos/core";
+export { nowIso, TABLES, uid } from "@lingos/core";
+
+export const db = new Dexie("lingos") as Dexie & {
+  decks: EntityTable<Deck, "id">;
+  cards: EntityTable<Card, "id">;
+  reviews: EntityTable<ReviewEvent, "id">;
+  situations: EntityTable<Situation, "id">;
+  exercises: EntityTable<Exercise, "id">;
+  attempts: EntityTable<Attempt, "id">;
+  errors: EntityTable<ErrorPattern, "id">;
+  occurrences: EntityTable<ErrorOccurrence, "id">;
+  chats: EntityTable<Chat, "id">;
+  messages: EntityTable<ChatMessage, "id">;
+  meta: EntityTable<Meta, "key">;
+  /** Copy of the server's published content. Not part of a backup. */
+  cache: EntityTable<{ key: string; value: ContentBundle }, "key">;
+};
+
+db.version(1).stores({
+  decks: "id, name",
+  cards: "id, deckId, due, [deckId+front+back]",
+  reviews: "id, cardId, reviewedAt",
+  situations: "id, createdAt",
+  exercises: "id, situationId, kind",
+  attempts: "id, exerciseId, situationId, kind, createdAt",
+  errors: "id, title",
+  occurrences: "id, errorId, attemptId",
+  meta: "key",
+});
+db.version(2).stores({
+  chats: "id, updatedAt",
+  messages: "id, chatId, createdAt",
+  cache: "key",
+});
