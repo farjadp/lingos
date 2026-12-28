@@ -4,7 +4,7 @@ import { bestModel, textModels, type AiSlot } from "./models";
 import { ACCENT_FA, FORMALITY_FA } from "./content";
 
 /**
- * Talks to the AI services. The server uses it with the owner's keys, and the phone uses it with the learner's own key.
+ * Talks to the AI services. The server uses it with the owner's keys. The phone and the static web app use it with the learner's own key.
  * The key is only ever sent to the service it belongs to.
  */
 
@@ -33,33 +33,76 @@ const ADDRESS: Record<AiService, string> = {
   anthropic: "https://api.anthropic.com",
 };
 
+/** One request, without the key. The sender knows the address and adds the key itself. */
+export interface AiCall {
+  service: AiService;
+  /** Starts with "/" and comes after the service's address. */
+  path: string;
+  method: "GET" | "POST";
+  /** Never holds the key. */
+  headers: Record<string, string>;
+  body?: string | Uint8Array<ArrayBuffer>;
+  /** Fires when the time is over. */
+  signal: AbortSignal;
+}
+/** Sends one request. A normal `Response` is a good answer. */
+export type AiTransport = (call: AiCall) => Promise<{ status: number; json(): Promise<unknown> }>;
+
 export interface AiAccount {
   service: AiService;
+  /** Not read when there is a `transport`. */
   key: string;
   /** Another address for the same service. */
   base?: string;
+  /** Another sender, such as the native side of a desktop app. It never gets the key from here. */
+  transport?: AiTransport;
   /** The server sends Claude requests with the official SDK. It does not run on React Native, so the phone uses HTTP. */
   claude?: (body: ClaudeBody) => Promise<ClaudeReply>;
 }
 export interface AiTurn { role: "user" | "assistant"; text: string }
 export interface AiCompletion { text: string; input?: number; output?: number }
 
+/**
+ * The usual sender: `fetch`, straight to the service. This is the only place where a key joins a request.
+ * `page`: for a web page. Claude takes other headers from one, and nothing but the request itself leaves with it.
+ */
+export const directTransport = ({ service, key, base }: Pick<AiAccount, "service" | "key" | "base">, page = false): AiTransport =>
+  ({ path, method, headers, body, signal }) => {
+    const auth: Record<string, string> =
+      service === "gemini" ? { "x-goog-api-key": key }
+      : service === "anthropic" && page ? { "x-api-key": key, "anthropic-dangerous-direct-browser-access": "true" }
+      : { authorization: `Bearer ${key}` };
+    return fetch((base ?? ADDRESS[service]) + path, {
+      method, headers: { ...headers, ...auth }, signal, body,
+      // A redirect could carry the key to another address.
+      ...(page ? { redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" } as const : {}),
+    });
+  };
+
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- outside JSON, every field is read with care */
 async function send(a: AiAccount, path: string, body?: { json: unknown } | { form: Uint8Array<ArrayBuffer>; type: string }, ms = 45_000): Promise<any> {
-  const headers: Record<string, string> =
-    a.service === "gemini" ? { "x-goog-api-key": a.key }
-    : { authorization: `Bearer ${a.key}`, ...(a.service === "anthropic" ? { "anthropic-version": "2026-10-21" } : {}) };
+  const headers: Record<string, string> = a.service === "anthropic" ? { "anthropic-version": "2026-10-21" } : {};
   if (body) headers["content-type"] = "json" in body ? "application/json" : body.type;
   // AbortSignal.timeout is missing on some phones.
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), ms);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // Another sender may not listen to the signal, so the time ends here too.
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      fail(aiSlow());
+    }, ms);
+  });
   try {
-    const res = await fetch((a.base ?? ADDRESS[a.service]) + path, {
-      method: body ? "POST" : "GET", headers, signal: stop.signal,
-      body: body && ("json" in body ? JSON.stringify(body.json) : body.form),
-    });
-    if (!res.ok) throw aiRefused(a.service, res.status);
-    return await res.json();
+    const answer = (async () => {
+      const res = await (a.transport ?? directTransport(a))({
+        service: a.service, path, method: body ? "POST" : "GET", headers, signal: stop.signal,
+        body: body && ("json" in body ? JSON.stringify(body.json) : body.form),
+      });
+      if (!(res.status >= 200 && res.status < 300)) throw aiRefused(a.service, res.status);
+      return res.json();
+    })();
+    return await Promise.race([answer, late]);
   } catch (e) {
     if (e instanceof AiError) throw e;
     throw stop.signal.aborted ? aiSlow() : aiOffline(a.service);
@@ -276,12 +319,15 @@ export interface OwnAi {
 }
 export const looksLikeAiKey = (key: string) => /^[\x21-\x7e]{16,400}$/.test(key);
 
-/** Checks the key with its service and picks the models. Only the key is sent. Throws if the key cannot be used. */
-export async function openOwnAi(service: AiService, key: string): Promise<OwnAi> {
-  if (!looksLikeAiKey(key)) throw new AiError("این شبیه کلید نیست. کل کلید را بدون فاصله کپی کن.");
+/**
+ * Checks the key with its service and picks the models. Only the key is sent. Throws if the key cannot be used.
+ * With a `transport` that holds the key, give an empty `key`.
+ */
+export async function openOwnAi(service: AiService, key: string, transport?: AiTransport): Promise<OwnAi> {
+  if (!(transport && !key) && !looksLikeAiKey(key)) throw new AiError("این شبیه کلید نیست. کل کلید را بدون فاصله کپی کن.");
   let ids: string[];
   try {
-    ids = await listAiModels({ service, key });
+    ids = await listAiModels({ service, key, transport });
   } catch (e) {
     // Gemini answers 400 for a wrong key.
     if (e instanceof AiError && e.providerStatus === 400) throw aiRefused(service, 401);
@@ -296,19 +342,21 @@ export async function openOwnAi(service: AiService, key: string): Promise<OwnAi>
 }
 
 /** One task with the learner's own key, straight to the service. `renewed` gets new models when an old one was removed. */
-export async function askOwnAi<T extends AiTask>(own: OwnAi, task: T, body: AiRequest<T>, renewed?: (o: OwnAi) => Promise<void>): Promise<AiReply<T>> {
+export async function askOwnAi<T extends AiTask>(
+  own: OwnAi, task: T, body: AiRequest<T>, renewed?: (o: OwnAi) => Promise<void>, transport?: AiTransport,
+): Promise<AiReply<T>> {
   const input = AI_TASKS[task].request.safeParse(body);
   if (!input.success) throw new AiError(task === "transcribe" ? "این صدا خوانده نشد. کوتاه‌تر بگو یا بنویس." : "متن خالی، ناقص یا خیلی بلند است.", 400);
   const run = async (o: OwnAi) => {
     const model = o.models[AI_TASKS[task].model];
     if (!model) throw new AiError(task === "transcribe" && o.service === "anthropic" ? NO_VOICE : `این کلید در ${AI_SERVICE[o.service]} مدلی برای این کار ندارد.`, 503);
-    return readAiReply(task, (await sendAi(o, model, task, input.data as AiInput<T>)).text);
+    return readAiReply(task, (await sendAi({ ...o, transport }, model, task, input.data as AiInput<T>)).text);
   };
   try {
     return await run(own);
   } catch (e) {
     if (!(e instanceof AiError) || e.providerStatus !== 404) throw e;
-    const fresh = await openOwnAi(own.service, own.key);
+    const fresh = await openOwnAi(own.service, own.key, transport);
     await renewed?.(fresh);
     return run(fresh);
   }

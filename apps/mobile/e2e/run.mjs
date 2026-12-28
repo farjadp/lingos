@@ -512,9 +512,11 @@ try {
   ok("backup has no key and no address", home.key === KEY && home.address === SERVER && !text.includes(KEY) && !text.includes(new URL(SERVER).host));
   const w = await (await br.newContext({ acceptDownloads: true })).newPage();
   w.setDefaultTimeout(8000);
-  w.on("dialog", (x) => x.accept());
+  // Without the save window, the browser downloads the file.
+  await w.addInitScript(() => { delete window.showSaveFilePicker; });
   await w.goto(`${SERVER}/settings`);
   await w.setInputFiles("input[type=file]", file);
+  await w.getByRole("alertdialog").getByRole("button", { name: "جایگزین کن", exact: true }).click();
   await w.waitForSelector("text=بازیابی انجام شد");
   await w.goto(`${SERVER}/insights`);
   await w.waitForSelector(".fold-head");

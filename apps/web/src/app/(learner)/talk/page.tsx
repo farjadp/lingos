@@ -2,10 +2,11 @@
 
 import { ACCENT_FA, BLANK_PARTNER, completePartner, CORRECTION_FA, dateLabel, fa, FORMALITY_FA, matches, partnerSchema, ROWS, type PartnerContent, type Published } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import { useState } from "react";
 import En from "@/components/En";
 import { Fold, More, Search } from "@/components/List";
+import { ask } from "@/lib/ask";
 import { db } from "@/lib/db";
 import { saveCustomPartner, usePartners } from "@/lib/partners";
 import VoiceInput from "@/components/VoiceInput";
@@ -76,7 +77,7 @@ export default function Talk() {
   const all = [...(custom ? [custom] : []), ...partners].filter((p) => matches(q, p.name, p.role, p.city, p.about, ACCENT_FA[p.accent]));
 
   async function remove(id: string) {
-    if (!confirm("این گفت‌وگو و پیام‌هایش از این دستگاه حذف شود؟")) return;
+    if (!(await ask({ title: "این گفت‌وگو حذف شود؟", text: "پیام‌هایش هم از این دستگاه حذف می‌شود.", yes: "حذف کن", danger: true }))) return;
     await db.transaction("rw", db.chats, db.messages, async () => {
       await db.messages.where("chatId").equals(id).delete();
       await db.chats.delete(id);

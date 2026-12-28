@@ -3,6 +3,7 @@
 import type { VoiceLang } from "@lingos/core";
 import { LoaderCircle, Mic, Square } from "lucide-react";
 import type { InputHTMLAttributes } from "react";
+import { VOICE_GOES } from "@/lib/ai";
 import { canVoice, useVoice } from "@/lib/voice";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value"> & {
@@ -42,7 +43,7 @@ export default function VoiceInput({ area, voice, value, onChange, type = "text"
       )}
       {v.state !== "" && (
         <p className="small muted" role="status">
-          {v.state === "busy" ? "در حال نوشتن حرف تو…" : v.live ? "می‌شنوم. سرویس خود مرورگر صدا را متن می‌کند." : "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند."}
+          {v.state === "busy" ? "در حال نوشتن حرف تو…" : v.live ? "می‌شنوم. سرویس خود مرورگر صدا را متن می‌کند." : VOICE_GOES.after}
         </p>
       )}
       {v.error && <p className="error" role="alert">{v.error}</p>}

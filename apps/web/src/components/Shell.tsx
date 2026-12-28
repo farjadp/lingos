@@ -1,10 +1,10 @@
 "use client";
 
 import { BookOpen, Ellipsis, House, Layers, MessagesSquare, PencilLine, type LucideIcon } from "lucide-react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, usePathname } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { startContent } from "@/lib/content";
+import Question from "./Question";
 
 const NAV: { href: string; label: string; Icon: LucideIcon; also?: string[] }[] = [
   { href: "/", Icon: House, label: "امروز" },
@@ -64,6 +64,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           children
         ) : null}
       </main>
+      <Question />
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiService } from "./ai";
-import { askOwnAi, NO_VOICE, openOwnAi, type OwnAi } from "./provider";
+import { AiError, askOwnAi, completeAi, directTransport, NO_VOICE, openOwnAi, type AiCall, type AiTransport, type OwnAi } from "./provider";
 
 const KEY = "test-key-0123456789";
 const MODELS: Record<AiService, unknown> = {
@@ -98,5 +98,64 @@ describe("the learner's own key", () => {
     expect(await say(() => ({ json: { stop_reason: "refusal", content: [] } }), "anthropic")).toContain("جواب نداد");
     expect(await say(() => ({ json: shape("openai", "sorry") }))).toContain("قابل خواندن نبود");
     expect(await say(() => ({ json: shape("openai", "{}") }))).toContain("کامل نبود");
+  });
+});
+
+describe("another sender", () => {
+  const answers = (s: AiService): AiTransport => async ({ method }) =>
+    new Response(JSON.stringify(method === "GET" ? MODELS[s] : shape(s, '{"direction":"fa-en","translation":"ok"}')));
+
+  it.each(SERVICES)("gets every %s request, never the key, and fetch is not used", async (s) => {
+    const direct = network(() => new Error("must not be used"));
+    const calls: AiCall[] = [];
+    const via: AiTransport = (c) => (calls.push(c), answers(s)(c));
+    const o = await openOwnAi(s, "", via);
+    expect(o.key).toBe("");
+    // Even when an account still holds a key, the sender does not see it.
+    await askOwnAi({ ...o, key: KEY }, "translate", tr, undefined, via);
+    expect(direct).toHaveLength(0);
+    expect(calls.map((c) => c.method)).toEqual(["GET", "POST"]);
+    expect(calls.every((c) => c.service === s && c.path.startsWith("/"))).toBe(true);
+    expect(JSON.stringify(calls)).not.toContain(KEY);
+    expect(Object.keys(Object.assign({}, ...calls.map((c) => c.headers))).sort()).toEqual(s === "anthropic" ? ["anthropic-version", "content-type"] : ["content-type"]);
+  });
+  it("gets a recording as bytes", async () => {
+    let got: AiCall | undefined;
+    await askOwnAi(own("openai"), "transcribe", { audio: "data:audio/m4a;base64,AP9BQg==", lang: "fa" }, undefined, async (c) => (got = c, new Response('{"text":"x"}')));
+    expect(got?.body).toBeInstanceOf(Uint8Array);
+    expect(got?.headers["content-type"]).toMatch(/^multipart\/form-data/);
+  });
+  it("still checks a key that is typed here", async () => {
+    await expect(openOwnAi("openai", "سلام", answers("openai"))).rejects.toThrow("شبیه کلید نیست");
+  });
+  it("turns its failures into the usual messages, without its own text", async () => {
+    const say = (t: AiTransport) => askOwnAi(own("openai"), "translate", tr, undefined, t).then(() => "", (e: Error) => e.message);
+    expect(await say(async () => { throw new Error(`socket ${KEY}`); })).toMatch(/^(?!.*test-key).*وصل نشدم/);
+    expect(await say(async () => ({ status: 401, json: async () => ({ error: KEY }) }))).toMatch(/^(?!.*test-key).*کلید پذیرفته نشد.*401/);
+    expect(await say(async () => ({ status: 200, json: async () => { throw new Error("cut"); } }))).toContain("وصل نشدم");
+  });
+  it("ends on time even if it never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const r = completeAi({ service: "openai", key: "", transport: (c) => (signal = c.signal, new Promise(() => {})) }, "m", "s", [{ role: "user", text: "x" }]).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(await r).toBeInstanceOf(AiError);
+      expect((await r).status).toBe(504);
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it.each(SERVICES)("from a web page, the %s key goes only to its own service and never follows a redirect", async (s) => {
+    const calls = network(() => ({ json: MODELS[s] }));
+    await openOwnAi(s, KEY, directTransport({ service: s, key: KEY }, true));
+    const { url, init } = calls[0];
+    expect(new URL(url).host).toBe(HOST[s]);
+    expect(url).not.toContain(KEY);
+    expect(init).toMatchObject({ redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+    const name = { openai: "authorization", gemini: "x-goog-api-key", anthropic: "x-api-key" }[s];
+    expect(Object.entries(init.headers).filter(([, v]) => v.includes(KEY)).map(([k]) => k)).toEqual([name]);
+    if (s === "anthropic") expect(init.headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
   });
 });

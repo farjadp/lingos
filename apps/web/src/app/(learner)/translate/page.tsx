@@ -1,7 +1,7 @@
 "use client";
 
 import { AUDIENCES, findIntent, type AiReply, type IntentContent } from "@lingos/core";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/lib/nav";
 import { Suspense, useState } from "react";
 import En from "@/components/En";
 import SpeakButton from "@/components/SpeakButton";
