@@ -54,6 +54,11 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
               setKeys((x) => ({ ...x, [p]: r.value.state }));
               setModels((m) => ({ ...m, [p]: r.value.models }));
               setTyped((t) => ({ ...t, [p]: "" }));
+              // Uses still waiting for a key move to the service that has one now.
+              setS((x) => {
+                const move = (v: typeof x.chat) => (usable(keys[v.provider]) || v.provider === p ? v : { provider: p, model: "" });
+                return { ...x, chat: move(x.chat), analysis: move(x.analysis), vision: move(x.vision) };
+              });
               return `کلید ذخیره شد${r.value.note ? `، ${r.value.note}` : `. ${found(r.value.models.length)}`}`;
             });
           }}>
@@ -121,9 +126,11 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
               </div>
               <div>
                 <label className="label" htmlFor={`${key}-m`}>نام مدل</label>
-                <input id={`${key}-m`} type="text" className="en" dir="ltr" list={`${v.provider}-models`} value={v.model} onChange={(e) => set({ model: e.target.value })} />
+                <input id={`${key}-m`} type="text" className="en" dir="ltr" list={`${v.provider}-models`} value={v.model}
+                  disabled={!usable(keys[v.provider])} onChange={(e) => set({ model: e.target.value })} />
               </div>
             </div>
+            {!usable(keys[v.provider]) && <p className="small">اول کلید این سرویس را در بخش «کلیدها» در بالای صفحه ذخیره کن.</p>}
             <div className="row section-sm">
               <button type="button" className="btn quiet" disabled={!!busy || !v.model || !usable(keys[v.provider])} onClick={() => run(key, async () => {
                 const r = await testAction(v.provider, v.model);

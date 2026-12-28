@@ -127,7 +127,12 @@ export async function testAction(provider: Provider, model: string): Promise<Out
 export async function saveAiAction(value: AiSettings): Promise<Outcome<null>> {
   const db = await requireAdmin();
   const p = aiSettingsSchema.safeParse(value);
-  if (!p.success) return { ok: false, message: "سقف روزانه باید عددی بین ۱ و ۱۰۰۰۰ باشد." };
+  const models = [value?.chat, value?.analysis, value?.vision].map((s) => String(s?.model ?? "").trim());
+  // A key pasted as a model name would be saved as plain text and shown in the panel.
+  if (models.some((m) => /^(sk-|AIza|AQ\.)/.test(m) || m.length > 120))
+    return { ok: false, message: "در «نام مدل» کلید گذاشته‌ای. ذخیره نشد. کلید را در بخش «کلیدها» در بالای همین صفحه وارد کن." };
+  if (!p.success) return { ok: false, message: p.error.issues.some((i) => i.path[0] === "dailyLimit")
+    ? "سقف روزانه باید عددی بین ۱ و ۱۰۰۰۰ باشد." : "تنظیمات کامل نیست. صفحه را تازه کن و دوباره امتحان کن." };
   if (p.data.enabled && [p.data.chat, p.data.analysis, p.data.vision].some((s) => !s.model))
     return { ok: false, message: "قبل از روشن کردن، برای هر سه کار یک مدل انتخاب کن." };
   await saveAiSettings(db, p.data);

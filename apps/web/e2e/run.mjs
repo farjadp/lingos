@@ -129,6 +129,8 @@ try {
   ok("AI is off at first", (await call("translate", { text: "x" }, auth)).status === 503);
   await a.goto(`${B}/admin/ai`);
   const claude = a.locator("form", { has: a.locator("#anthropic-key") });
+  await a.selectOption("#chat-p", "anthropic");
+  ok("no model name before a key", await a.isDisabled("#chat-m"));
   await a.fill("#anthropic-key", "sk-ant-this-is-a-wrong-key");
   await claude.getByLabel("ذخیرهٔ کلید").click();
   await claude.getByText("کلید پذیرفته نشد").waitFor();
@@ -137,6 +139,11 @@ try {
   await claude.getByLabel("ذخیرهٔ کلید").click();
   await claude.getByText("کلید ذخیره شد").waitFor();
   ok("a good key is saved and the field is emptied", (await a.inputValue("#anthropic-key")) === "");
+  ok("the model field opens after the key", await a.isEnabled("#chat-m"));
+  await a.fill("#chat-m", CLAUDE_KEY.padEnd(164, "x"));
+  await a.click(".savebar button");
+  await a.waitForSelector("text=در «نام مدل» کلید گذاشته‌ای");
+  ok("a key pasted as a model name is refused", true);
   await a.reload();
   ok("only the end of a saved key comes back", (await claude.getByText("wxyz").isVisible()) && !(await a.content()).includes(CLAUDE_KEY));
   await shot(a, "admin-keys");
