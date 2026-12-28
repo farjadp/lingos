@@ -53,9 +53,9 @@ export const clientFrom = (forwarded: string | null, hops: string | undefined) =
 /** For sign-in. Without a proxy all unknown browsers count as one, so a made-up address gives no extra tries. */
 export const loginClient = (forwarded: string | null, hops: string | undefined) => trusted(forwarded, hops) ?? "unknown";
 
-/** One home or server usually owns a whole /64 of IPv6 addresses, so those count as one. */
+/** One home or server usually owns a whole /64 of IPv6 addresses, so those count as one. A port is left out. */
 export function addressMark(address: string) {
-  let a = address.toLowerCase().replace(/^::ffff:(?=\d+\.)/, "");
+  let a = address.toLowerCase().replace(/^\[([^\]]+)\](:\d+)?$/, "$1").replace(/^::ffff:(?=\d+\.)/, "").replace(/^([\d.]+):\d+$/, "$1");
   if (isIPv6(a)) {
     const [head, tail] = a.split("%")[0].split("::");
     const left = head ? head.split(":") : [];
