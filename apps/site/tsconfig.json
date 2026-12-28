@@ -19,7 +19,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "site-font": ["./src/font/rubik.ts"]
     }
   },
   "include": [
