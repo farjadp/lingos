@@ -4,13 +4,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { CLAUDE_KEY, KEY, PASSWORD, startServer } from "./server.mjs";
+import { watch } from "./watch.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const { base: B, ai, tmp, stop, log } = await startServer(Number(process.env.E2E_PORT ?? 4180));
 
 let failed = 0;
+const seen = watch(() => { console.log(log().slice(-1500)); stop(); });
 const ok = (name, cond) => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
   if (!cond) failed++;
 };

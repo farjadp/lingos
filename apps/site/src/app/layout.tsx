@@ -1,8 +1,6 @@
-import "@fontsource-variable/schibsted-grotesk";
-import "@fontsource-variable/vazirmatn";
-import persianFont from "@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2";
 import type { Metadata, Viewport } from "next";
 import { preload } from "react-dom";
+import { font } from "site-font";
 import { config } from "@/lib/config";
 import "./globals.css";
 
@@ -28,14 +26,15 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#F6F5F2", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  preload(persianFont, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+  for (const file of font.preload) preload(file, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
-    <html lang="fa" dir="rtl">
+    <html lang="fa" dir="rtl" data-font={font.name}>
       <head>
         {/* The page promises that the visitor's answer goes nowhere. This makes the browser hold it to that. */}
         {process.env.NODE_ENV === "production" && (
           <meta httpEquiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'" />
         )}
+        {font.css && <style dangerouslySetInnerHTML={{ __html: font.css }} />}
       </head>
       <body>{children}</body>
     </html>

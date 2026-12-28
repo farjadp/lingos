@@ -111,7 +111,7 @@ The MIT License covers the code and content. It does not cover the LingOS name, 
 
 Parts made by others keep their own licenses. They are not stored in this repository: `npm install` downloads them, and each package has its license text.
 
-- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn), [Inter](https://github.com/rsms/inter) and [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), SIL Open Font License 1.1.
+- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn) and [Inter](https://github.com/rsms/inter) in the web and phone apps, and [Rubik](https://github.com/googlefonts/rubik) on the website. SIL Open Font License 1.1.
 - Icons: [Lucide](https://lucide.dev), ISC License. Some come from Feather, MIT License.
 - Review schedule: [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), MIT License.
 
