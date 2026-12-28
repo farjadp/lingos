@@ -175,7 +175,13 @@ describe("delete everything when little ready-made content is left", () => {
     });
     c.a.wipe();
     c.a.known("w", true);
-    expect(c.a.sync(c.account).confirm).toEqual({ chats: { gone: 1, of: 1 }, messages: { gone: 1, of: 1 } });
+    const gone = { chats: { gone: 1, of: 1 }, messages: { gone: 1, of: 1 } };
+    expect(c.a.sync(c.account).confirm).toEqual(gone);
+    // Taken back, so the next mark is news again.
+    answer(c.a, c.account, "restore");
+    c.a.wipe();
+    c.a.known("w", true);
+    expect(c.a.sync(c.account).confirm).toEqual(gone);
   });
 
   it("asks when one answer was all, and something new came after; is quiet when there was nothing", () => {
