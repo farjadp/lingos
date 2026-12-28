@@ -1,4 +1,4 @@
-import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup, serverAddress } from "@lingos/core";
+import { AI_SERVICE, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup, serverAddress } from "@lingos/core";
 import { useState } from "react";
 import { View } from "react-native";
 import { useApp, useJob, useStore } from "@/lib/app";
@@ -7,7 +7,7 @@ import { ask, openTextFile, shareFile } from "@/lib/device";
 import { Btn, Card, Field, H1, H2, Lead, Mix, Notice, Pick, Problem, Row, Screen, T } from "@/ui";
 
 function Server() {
-  const { connection, connect } = useApp();
+  const { connection, connect, agree } = useApp();
   const [address, setAddress] = useState(connection?.address ?? "");
   const [key, setKey] = useState("");
   const [msg, setMsg] = useState("");
@@ -37,6 +37,15 @@ function Server() {
           setMsg("نشانی و کلید از این گوشی پاک شد.");
         })}>قطع کردن</Btn>}
       </Row>
+      {!!connection?.agreed?.length && (
+        <View style={{ marginTop: 8 }}>
+          <T muted small>اجازه داده‌ای متن، عکس یا صدای هر درخواست به <Mix>{connection.agreed.map((s) => AI_SERVICE[s]).join("، ")}</Mix> برود.</T>
+          <Row><Btn kind="quiet" disabled={!!job} onPress={() => run("agree", async () => {
+            await agree([]);
+            setMsg("اجازه پس گرفته شد. دفعهٔ بعد دوباره می‌پرسیم.");
+          })}>پس گرفتن اجازه</Btn></Row>
+        </View>
+      )}
       {msg !== "" && <T small alert>{msg}</T>}
       <Problem>{error}</Problem>
     </Card>

@@ -1,9 +1,9 @@
-import { MAX_VOICE_SECONDS, type VoiceLang } from "@lingos/core";
+import { MAX_VOICE_SECONDS, type AiService, type VoiceLang } from "@lingos/core";
 import { requestRecordingPermissionsAsync, RecordingPresets, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable } from "react-native";
 import { LoaderCircle, Mic as MicIcon, Square } from "./icons";
-import { messageOf, useAi, useApp } from "./lib/app";
+import { messageOf, useAi, useApp, useConsent } from "./lib/app";
 import { readRecording } from "./lib/device";
 
 export type MicState = { state: "" | "on" | "busy"; error: string };
@@ -59,6 +59,9 @@ export function Recorder({ stopping, onDone, onFail }: { stopping: boolean; onDo
 export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; color: string; small?: boolean; onText: (t: string) => void; onState: (s: MicState) => void }) {
   const { connection } = useApp();
   const ai = useAi();
+  const consent = useConsent();
+  const service = useRef<AiService | undefined>(undefined);
+  const asking = useRef(false);
   const [state, setState] = useState<"" | "on" | "stopping" | "busy">("");
   const latest = useRef({ onText, onState, ai });
   const gone = useRef(false);
@@ -77,7 +80,7 @@ export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; 
     say("busy");
     try {
       const audio = await readRecording(uri);
-      const { text } = await latest.current.ai("transcribe", { audio, lang });
+      const { text } = await latest.current.ai("transcribe", { audio, lang }, service.current);
       if (gone.current) return;
       if (text.trim()) latest.current.onText(text.trim());
       say("", text.trim() ? "" : "صدایی شنیده نشد. دوباره امتحان کن.");
@@ -86,14 +89,28 @@ export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; 
     }
   }, [lang, say]);
 
+  // Asked before the recording, so nobody speaks for a minute and then says no.
+  const start = async () => {
+    if (asking.current) return;
+    if (!connection) return fail("برای تبدیل صدا به متن، اول از «تنظیمات و داده» به سرور وصل شو. تا آن وقت میکروفن خود کیبورد کار می‌کند.");
+    asking.current = true;
+    try {
+      service.current = await consent("transcribe");
+      say("on");
+    } catch (e) {
+      fail(messageOf(e));
+    } finally {
+      asking.current = false;
+    }
+  };
+
   const on = state === "on";
   const busy = state === "busy" || state === "stopping";
   return (
     <>
       <Pressable accessibilityRole="button" disabled={busy} hitSlop={small ? 4 : 0}
         accessibilityLabel={on ? "پایان ضبط" : lang === "fa" ? "با صدا بگو، فارسی" : "با صدا بگو، انگلیسی"}
-        onPress={() => on ? say("stopping")
-          : connection ? say("on") : fail("برای تبدیل صدا به متن، اول از «تنظیمات و داده» به سرور وصل شو. تا آن وقت میکروفن خود کیبورد کار می‌کند.")}
+        onPress={() => on ? say("stopping") : start()}
         style={({ pressed }) => ({
           width: small ? 36 : 48, height: small ? 36 : 48, borderRadius: small ? 8 : 12, alignItems: "center", justifyContent: "center", opacity: pressed || busy ? 0.6 : 1,
           backgroundColor: on ? "#FC2A00" : "transparent",

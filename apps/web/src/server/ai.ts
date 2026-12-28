@@ -316,15 +316,25 @@ Reply with one JSON object only: {"text": string}. If there is no speech, "text"
   return { text: JSON.stringify({ text: String(r.text ?? "").trim() }), input: r.usage?.input_tokens, output: r.usage?.output_tokens };
 }
 
-export const PER_MINUTE = 12;
-
-/** Check limits, call the model, check its answer. Learner text is never written to the database. */
-export async function runAi<T extends AiTask>(
-  db: Database, task: T, input: Input<T>, client: string,
-): Promise<AiReply<T>> {
+/** The service and model that a task uses now. */
+async function slotFor(db: Database, task: AiTask) {
   const settings = await getAiSettings(db);
   if (!settings.enabled) throw new AiError("هوش مصنوعی هنوز در پنل ادمین روشن نشده است.", 503);
-  const s = task === "transcribe" ? await voiceModel(db, settings.voice) : settings[AI_TASKS[task].model];
+  return { settings, s: task === "transcribe" ? await voiceModel(db, settings.voice) : settings[AI_TASKS[task].model] };
+}
+export const serviceFor = async (db: Database, task: AiTask): Promise<Provider> => (await slotFor(db, task)).s.provider;
+
+export const PER_MINUTE = 12;
+
+/**
+ * Check limits, call the model, check its answer. Learner text is never written to the database.
+ * `agreed` is the service the learner said yes to. Nothing goes to another one.
+ */
+export async function runAi<T extends AiTask>(
+  db: Database, task: T, input: Input<T>, client: string, agreed?: string | null,
+): Promise<AiReply<T>> {
+  const { settings, s } = await slotFor(db, task);
+  if (agreed && agreed !== s.provider) throw new AiError("سرویس هوش مصنوعی همین حالا عوض شد و چیزی فرستاده نشد. دوباره بزن.", 409);
 
   // Counted one at a time and before the call, so parallel requests cannot pass the limits.
   const use = await db.tx(async (q) => {

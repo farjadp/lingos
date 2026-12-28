@@ -1,4 +1,4 @@
-import type { PartnerContent } from "@lingos/core";
+import type { AiService, PartnerContent } from "@lingos/core";
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
@@ -13,7 +13,8 @@ import { Alert, Platform } from "react-native";
 const web = Platform.OS === "web";
 
 // The server address and its key stay in the phone's secure storage. They never go into a backup.
-export interface Connection { address: string; key: string }
+/** `agreed`: the AI services the learner allowed for this server. */
+export interface Connection { address: string; key: string; agreed?: AiService[] }
 const SLOT = "lingos-connection";
 export async function loadConnection(): Promise<Connection | null> {
   try {
@@ -36,12 +37,12 @@ export function speak(text: string, accent: PartnerContent["accent"] = "US", rat
   Speech.speak(text, { language: LANG[accent], rate });
 }
 
-export function ask(title: string, text: string, yes: string): Promise<boolean> {
+export function ask(title: string, text: string, yes: string, risky = true): Promise<boolean> {
   if (web) return Promise.resolve(window.confirm(`${title}\n${text}`));
   return new Promise((done) =>
     Alert.alert(title, text, [
       { text: "نه", style: "cancel", onPress: () => done(false) },
-      { text: yes, style: "destructive", onPress: () => done(true) },
+      { text: yes, style: risky ? "destructive" : "default", onPress: () => done(true) },
     ], { cancelable: true, onDismiss: () => done(false) }));
 }
 

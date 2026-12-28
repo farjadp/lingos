@@ -35,7 +35,10 @@ try {
   ctx.setDefaultTimeout(8000);
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
-  p.on("dialog", (d) => d.accept());
+  /** Questions the app asked, and the next answer. */
+  const asked = [];
+  let answer = true;
+  p.on("dialog", (d) => { asked.push(d.message()); return answer ? d.accept() : d.dismiss(); });
   const shot = (name) => shots && p.waitForTimeout(400).then(() => p.screenshot({ path: path.join(shots, `m-${name}.png`) }));
   const btn = (t) => p.getByRole("button", { name: t, exact: true }).filter({ visible: true }).first();
   const see = (t) => p.getByText(t).filter({ visible: true }).first().waitFor();
@@ -232,10 +235,23 @@ try {
   await a0.click(".savebar button");
   await a0.waitForSelector("text=ذخیره شد");
 
+  // ---------- Consent before the first AI request ----------
+  const about = () => asked.filter((t) => t.includes("OpenAI")).length;
+  answer = false;
+  const none = ai.seen.length + ai.voice.length;
+  await go("/capture");
+  await btn("با صدا بگو، فارسی").click();
+  await see("چیزی فرستاده نشد");
+  ok("a no before speaking starts no recording", await gone("پایان ضبط") && about() === 1);
   await go("/chat?partner=p-maya");
   await box("جواب تو").fill("We need more one week.");
   await btn("ارسال").click();
+  await see("چیزی فرستاده نشد");
+  ok("a no sends nothing and keeps the text", about() === 2 && ai.seen.length + ai.voice.length === none && (await box("جواب تو").inputValue()) === "We need more one week.");
+  answer = true;
+  await btn("ارسال").click();
   await see("Got it. What changed?");
+  ok("the question names the service and the server", about() === 3 && asked.at(-1).includes(SERVER));
   await see("بگو: We need one more week.");
   await btn("نکتهٔ مربی").click();
   await see("عدد قبل از more می‌آید.");
@@ -302,6 +318,15 @@ try {
   await see("Could we meet tomorrow?");
   ok("AI translation works", ai.seen.length === n1 + 1);
 
+  ok("the learner is asked once for a service, not every time", about() === 3);
+  await go("/settings");
+  await box("کلید دسترسی").fill(KEY);
+  await btn("ذخیره و وصل شدن").click();
+  await see("وصل شد و محتوای تازه آمد.");
+  await shot("consent");
+  await btn("پس گرفتن اجازه").click();
+  await see("اجازه پس گرفته شد");
+
   // ---------- Photo ----------
   const pick = async () => {
     const chooser = p.waitForEvent("filechooser");
@@ -316,6 +341,7 @@ try {
   ok("photo waits for a click", ai.seen.length === n2);
   await btn("ارسال عکس").click();
   await see("یک کتری روی اجاق.");
+  ok("after taking it back, the app asks again", about() === 4);
   ok("photo is sent as a small JPEG", ai.seen.at(-1).includes("data:image/jpeg;base64,"));
   await shot("photo");
   await btn("فعلاً نه").click();

@@ -8,7 +8,15 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F6F5F2",
-    "ios": { "supportsTablet": true, "bundleIdentifier": "app.lingos.mobile" },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.lingos.mobile",
+      "config": { "usesNonExemptEncryption": false },
+      "infoPlist": {
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": false, "NSAllowsLocalNetworking": true },
+        "NSLocalNetworkUsageDescription": "برای وصل شدن به سرور خودت، وقتی در همین شبکه است."
+      }
+    },
     "android": {
       "package": "app.lingos.mobile",
       "allowBackup": false,
@@ -18,7 +26,7 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "expo-secure-store",
+      ["expo-secure-store", { "faceIDPermission": false }],
       "expo-font",
       "expo-sharing",
       "expo-document-picker",
