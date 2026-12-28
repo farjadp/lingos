@@ -1,6 +1,27 @@
 import type { ContentBundle } from "./content";
+import { DEFAULT_CONTENT } from "./default-content";
 import { newFsrsState } from "./scheduler";
 import type { Card, Deck, Exercise, Situation } from "./types";
+
+/** `server`: published by the owner. `app`: the content that comes inside this version of the app. */
+export type ContentFrom = "server" | "app";
+export interface SavedContent {
+  value: ContentBundle;
+  /** Copies saved by earlier versions have no mark. They count as the server's. */
+  from?: ContentFrom;
+}
+
+/**
+ * What to use without a server. The app's newer content replaces its own older copy, which would otherwise
+ * stay for good on a device that never reaches a server. The owner's content is never replaced by it.
+ */
+export function offlineContent(kept: SavedContent | undefined, own: ContentBundle = DEFAULT_CONTENT): Required<SavedContent> & {
+  /** The device does not have this yet. */
+  isNew: boolean;
+} {
+  if (kept && kept.from !== "app") return { value: kept.value, from: "server", isNew: false };
+  return { value: own, from: "app", isNew: !kept || JSON.stringify(kept.value) !== JSON.stringify(own) };
+}
 
 /** What the device already has. `hidden` holds content ids the learner deleted. */
 export interface LocalSnapshot {
