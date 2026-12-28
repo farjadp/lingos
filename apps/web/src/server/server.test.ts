@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { DEFAULT_CONTENT } from "@lingos/core";
+import { DEFAULT_CONTENT, type SituationContent, type WordContent } from "@lingos/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getAiSettings, listModels, PER_MINUTE, runAi, saveAiSettings, testModel, usageToday, type AiSettings } from "./ai";
 import { accessKeyValid, hashPassword, login, logout, MAX_PER_CLIENT, sessionValid } from "./auth-core";
@@ -99,6 +100,22 @@ describe("content", () => {
     await importContent(db, JSON.stringify(edited), true);
     expect((await getContent(db, "p-maya"))?.title).toBe("Mia");
     expect(await getContent(db, "p-new")).not.toBeNull();
+  });
+  it("imports the ready work pack as drafts, with no word twice", async () => {
+    const text = readFileSync(new URL("../../../../content/work-pack.json", import.meta.url), "utf8");
+    const { items } = JSON.parse(text) as { items: { id: string; kind: string; status: string; data: unknown }[] };
+    const words = items.filter((i) => i.kind === "word").map((i) => i.data as WordContent);
+    const situations = items.filter((i) => i.kind === "situation").map((i) => i.data as SituationContent);
+    expect([words.length, situations.length]).toEqual([200, 20]);
+    expect(items.every((i) => i.status === "draft")).toBe(true);
+    const heads = [...DEFAULT_CONTENT.word, ...words].map((w) => w.headword.toLowerCase());
+    expect(new Set(heads).size).toBe(heads.length);
+    expect(situations.every((s) => s.transfers.length > 0 && s.transfers[0].question !== s.base.question)).toBe(true);
+    const before = await publishedBundle(db);
+    expect(await importContent(db, text, true)).toEqual({ added: 220, changed: 0, same: 0, errors: [] });
+    expect(await importContent(db, text, true)).toMatchObject({ added: 0, changed: 0, same: 220 });
+    expect(await publishedBundle(db)).toEqual(before);
+    for (const i of items) await deleteContent(db, i.id);
   });
   it.each(["nope", "{}", "null", '{"format":"lingos-content","version":1,"items":[null,{"id":"../x"}]}'])(
     "reports a bad import file: %s", async (t) => {

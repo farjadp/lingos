@@ -91,6 +91,8 @@ In the app, open Words and choose "واژهٔ تازه". Add one word with its m
 
 Words for everyone come from the admin panel. In the admin word list, open the table import and paste a CSV with `headword,pos,fa,definition,example,exampleFa,topic`. Rows come in as drafts, so you can check and publish them together. Learners still meet only 5 to 20 new words a day.
 
+`content/work-pack.json` has 200 work words and 20 situations, ready to import. In the admin panel open "ورود و خروج داده", choose the file, look at the report and confirm. Everything arrives as a draft. Import it once: importing it again turns items you have published back into drafts.
+
 ## Project
 
 `apps/web` (Next.js), `apps/mobile` (Expo), `packages/core` (shared logic). Rules and commands for contributors and agents are in `CLAUDE.md`.
