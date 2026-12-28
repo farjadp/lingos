@@ -13,7 +13,9 @@
 [![Expo SDK 58](https://img.shields.io/badge/Expo_SDK-58-080808?logo=expo)](apps/mobile)
 [![TypeScript](https://img.shields.io/badge/TypeScript-080808?logo=typescript)](packages/core)
 
-[فارسی](README.fa.md) · [Quick start](#-quick-start) · [Guide](docs/guide.md) · [Self-hosting](docs/self-hosting.md) · [Contributing](CONTRIBUTING.md)
+**English** · [فارسی](README.fa.md)
+
+[Quick start](#-quick-start) · [Guide](docs/guide.md) · [Self-hosting](docs/self-hosting.md) · [Contributing](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">

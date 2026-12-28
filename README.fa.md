@@ -13,7 +13,9 @@
 [![Expo SDK 58](https://img.shields.io/badge/Expo_SDK-58-080808?logo=expo)](apps/mobile)
 [![TypeScript](https://img.shields.io/badge/TypeScript-080808?logo=typescript)](packages/core)
 
-<p dir="rtl"><a href="README.md">English</a> · <a href="#start">شروع سریع</a> · <a href="docs/guide.md">راهنما (انگلیسی)</a> · <a href="docs/self-hosting.md">سرور خودت (انگلیسی)</a></p>
+<p dir="rtl"><b>فارسی</b> · <a href="README.md">English</a></p>
+
+<p dir="rtl"><a href="#start">شروع سریع</a> · <a href="docs/guide.md">راهنما (انگلیسی)</a> · <a href="docs/self-hosting.md">سرور خودت (انگلیسی)</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
@@ -90,7 +92,7 @@ flowchart TD
 - حساب کاربری، تبلیغ و ردیابی ندارد.
 - دستگاه‌ها هنوز با هم هماهنگ نمی‌شوند. داده‌ات را با فایل پشتیبان از تنظیمات جابه‌جا می‌کنی.
 
-سرور محتوای مشترک و تاریخچه‌اش، تنظیمات و ورود ادمین را نگه می‌دارد. از هر درخواست هوش مصنوعی هم زمان، نوع کار، مدل، اندازه و کدی ساخته‌شده از نشانی اینترنتی را ثبت می‌کند، ولی متنش را نه. متن کامل حریم خصوصی در خود برنامه است، در نشانی `/privacy`.
+سرور محتوای مشترک و تاریخچه‌اش، تنظیمات و ورود ادمین را نگه می‌دارد. از هر درخواست هوش مصنوعی هم زمان، نوع کار، مدل، اندازه و کدی ساخته‌شده از نشانی اینترنتی را ثبت می‌کند، ولی متنش را نه. متن کامل حریم خصوصی در خود برنامه است، در نشانی <code dir="ltr">/privacy</code>.
 
 <h2 id="start">🚀 شروع سریع</h2>
 
@@ -128,7 +130,7 @@ docker compose up -d --build --wait
 
 <div dir="rtl">
 
-برنامه در http://localhost:3000 است و پنل ادمین در http://localhost:3000/admin. اگر پورت ۳۰۰۰ پر است، `LINGOS_PORT=3100` را به فایل `.env` اضافه کن و دوباره شروع کن.
+برنامه در http://localhost:3000 است و پنل ادمین در http://localhost:3000/admin. اگر پورت ۳۰۰۰ پر است، <code dir="ltr">LINGOS_PORT=3100</code> را به فایل <code dir="ltr">.env</code> اضافه کن و دوباره شروع کن.
 
 **پنل ادمین را روی اینترنت باز نکن.**
 
@@ -137,7 +139,7 @@ docker compose up -d --build --wait
 
 <br>
 
-Node.js نسخهٔ 20.19 یا تازه‌تر لازم است. محتوا در یک دیتابیس کوچک در `apps/web/.data` می‌ماند.
+به Node.js نسخهٔ 20.19 یا تازه‌تر نیاز داری. محتوا در یک دیتابیس کوچک در <code dir="ltr">apps/web/.data</code> می‌ماند.
 
 <div dir="ltr">
 
@@ -205,8 +207,8 @@ flowchart TD
 | برنامهٔ وب و پنل ادمین روی کامپیوتر خودت | ✅ کار می‌کند |
 | برنامهٔ آیفون و اندروید | 🟡 از همین کد اجرا می‌شود، در فروشگاه‌ها نیست |
 | صفحهٔ معرفی | 🟡 در همین مخزن است، منتشر نشده |
-| نسخهٔ وب که بدون اینترنت هم کار کند | 🔧 در حال ساخت، [#12](https://github.com/farjadp/lingos/pull/12) |
-| هماهنگی رمزشده بین دستگاه‌های خودت | 🔧 در حال ساخت، [#7](https://github.com/farjadp/lingos/pull/7) و [#13](https://github.com/farjadp/lingos/pull/13) |
+| نسخهٔ وب که بدون اینترنت هم کار کند | 🔧 در حال ساخت، <a dir="ltr" href="https://github.com/farjadp/lingos/pull/12">#12</a> |
+| هماهنگی رمزشده بین دستگاه‌های خودت | 🔧 در حال ساخت، <a dir="ltr" href="https://github.com/farjadp/lingos/pull/7">#7</a> و <a dir="ltr" href="https://github.com/farjadp/lingos/pull/13">#13</a> |
 | سرور کوچک هماهنگی در حساب Cloudflare خودت | 🔧 در حال ساخت، کدش هنوز اینجا نیست |
 | برنامهٔ مک، افزونهٔ مرورگر و برنامهٔ کوچک اپل واچ | 💭 در برنامه است، کدش هنوز اینجا نیست |
 
@@ -218,7 +220,7 @@ flowchart TD
 
 ## 📄 مجوز
 
-LingOS مجوز [MIT](LICENSE) دارد. می‌توانی از آن استفاده کنی، تغییرش بدهی و پخشش کنی، حتی تجاری، به شرطی که متن مجوز و نام صاحب اثر را نگه داری.
+مجوز LingOS از نوع [MIT](LICENSE) است. می‌توانی از آن استفاده کنی، تغییرش بدهی و پخشش کنی، حتی تجاری، به شرطی که متن مجوز و نام صاحب اثر را نگه داری.
 
 این مجوز برای کد و محتواست و نام، لوگو و آیکن LingOS را در بر نمی‌گیرد. اگر نسخهٔ خودت را منتشر می‌کنی، نام و نشان دیگری برایش بگذار.
 
