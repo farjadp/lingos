@@ -3,7 +3,7 @@
 //   npm run build && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
 // Usage: npm run e2e -w apps/site [-- --shots=folder]
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { serve } from "../scripts/serve.mjs";
@@ -14,19 +14,23 @@ const cwd = path.join(import.meta.dirname, "..");
 const PORT = Number(process.env.E2E_PORT ?? 4191);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const SITE = "https://example.github.io/lingos";
+/** Both versions of the site. The bought font exists only on its owner's computer, and Rubik is last, so it stays in out. */
+const FONTS = [...(existsSync(path.join(cwd, "private-font/FontLicense.txt")) ? ["kalameh"] : []), "rubik"];
+let font;
 /** The address under test. */
 let B = `${ORIGIN}/`;
 const APP = "https://app.example.com/";
 const read = (file) => readFileSync(path.join(cwd, "out", file), "utf8");
 
 function build(env) {
-  const all = { ...process.env, SITE_URL: "", SITE_LISTED: "", LINGOS_CONTACT_EMAIL: "", LINGOS_WEB_APP_URL: "", ASHAVID_URL: "", ...env };
-  for (const task of ["build", "assemble"]) execFileSync("npm", ["run", task], { cwd, env: all, stdio: ["ignore", "ignore", "inherit"] });
+  const all = { ...process.env, SITE_URL: "", SITE_LISTED: "", LINGOS_CONTACT_EMAIL: "", LINGOS_WEB_APP_URL: "", ASHAVID_URL: "",
+    SITE_FONT: font === "rubik" ? "rubik" : "", KALAMEH_LICENCE: "", ...env };
+  for (const task of ["build", "assemble"]) execFileSync("npm", ["run", task], { cwd, env: all, stdio: ["ignore", "ignore", "pipe"] });
 }
 
 let failed = 0;
 const ok = (name, cond) => {
-  console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
+  console.log(`${cond ? "PASS" : "FAIL"} ${font}: ${name}`);
   if (!cond) failed++;
 };
 const errors = [];
@@ -41,7 +45,7 @@ async function open(opts = {}, init) {
   p.on("console", (m) => m.type() === "error" && !m.text().includes("404") && errors.push(m.text()));
   return p;
 }
-const shot = (p, name) => shots && p.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
+const shot = (p, name) => shots && p.screenshot({ path: path.join(shots, `${font}-${name}.png`), fullPage: true });
 const focused = (p) => p.evaluate(() => document.activeElement.id || document.activeElement.textContent);
 
 /** No sideways scrolling, and nothing to press that is under 44px high, apart from links inside a sentence. */
@@ -103,6 +107,33 @@ async function links(state) {
   await p.waitForSelector(".ask");
   ok(`${state}: and leads home`, p.url() === B);
   await p.context().close();
+}
+
+/** The page is in the font it was built for, and the headline keeps its place while that font arrives. */
+async function type() {
+  const media = readdirSync(path.join(cwd, "out/_next/static/media"));
+  // Privacy and support bring the fonts of the web app, so other names are fine.
+  ok("the site is built with its own font, and without the other", read("index.html").includes(`data-font="${font}"`)
+    && media.some((f) => f.toLowerCase().startsWith(font)) && !media.some((f) => f.toLowerCase().startsWith(font === "rubik" ? "kalameh" : "rubik"))
+    && media.includes("FontLicense.txt") === (font === "kalameh"));
+  for (const width of [320, 390, 820, 1440]) {
+    const p = await open({ viewport: { width, height: 844 } });
+    let release;
+    const wait = new Promise((resolve) => { release = resolve; });
+    await p.route("**/*.woff2", async (route) => { await wait; await route.continue(); });
+    await p.goto(B, { waitUntil: "domcontentloaded" });
+    await p.waitForTimeout(400);
+    const place = () => p.evaluate(() => { const { top, height } = document.querySelector("h1").getBoundingClientRect(); return `${Math.round(top)}+${Math.round(height)}`; });
+    const early = await place();
+    release();
+    await p.waitForLoadState("networkidle");
+    await p.evaluate(() => document.fonts.ready);
+    const loaded = await p.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family} ${f.weight}`).filter((f) => !f.startsWith("Meanwhile")));
+    ok(`${width}px: the font is used ${loaded}`, loaded.length > 0 && loaded.every((f) => f.replace(/"/g, "").toLowerCase().startsWith(font)));
+    const late = await place();
+    ok(`${width}px: the headline does not move when the font arrives (${early}, ${late})`, early === late);
+    await p.context().close();
+  }
 }
 
 async function doubleClick() {
@@ -225,8 +256,14 @@ async function preferences() {
 }
 
 let server;
-try {
+async function check() {
   const released = { SITE_URL: SITE, LINGOS_CONTACT_EMAIL: "test@example.com", LINGOS_WEB_APP_URL: APP, ASHAVID_URL: "https://ashavid.example.com/" };
+  if (font === "kalameh") {
+    let message = "";
+    try { build(released); } catch (e) { message = String(e.stderr); }
+    ok("a public build with the bought font and no licence code stops and says why", message.includes("public address and contains Kalameh"));
+    released.KALAMEH_LICENCE = "000000"; // Not a real code.
+  }
   build({ ...released, SITE_LISTED: "true" });
   server = await serve(PORT, "/lingos");
   B = `${ORIGIN}/lingos/`;
@@ -234,6 +271,8 @@ try {
   // Only the markup a visitor gets, without the framework's own data.
   const page = (file) => read(file).replace(/<script\b[\s\S]*?<\/script>/g, "");
   const after = page("index.html");
+  if (font === "kalameh")
+    ok("after: the licence code is before the font and in the text file beside it", /\(000000\)\s*\*\/@font-face/.test(after) && read("_next/static/media/FontLicense.txt").split("(000000)").length === 3);
   ok("after: the web app opens from the header, the first section and the last", after.split(`href="${APP}"`).length === 4);
   ok("after: nothing says it is unreleased", !/هنوز منتشر نشده|هنوز نشانی عمومی/.test(after));
   ok("after: the page may be listed and has its own address", !after.includes("noindex") && after.includes(`<link rel="canonical" href="${SITE}/"/>`) && after.includes(`${SITE}/og.png`));
@@ -262,12 +301,18 @@ try {
   ok("before: AshaVid has no link", before.includes("AshaVid") && !/<a [^>]*><span[^>]*>AshaVid/.test(before));
   ok("before: the sitemap is empty", !read("sitemap.xml").includes("<loc>"));
   ok("no promise of sync, accounts or other apps", !/همگام|حساب کاربری|یک حساب|اپل واچ|افزونه|Apple Watch|extension|\bsync\b/i.test(before.replace(/<[^>]*>/g, " ")));
+  await type();
   await exercise();
   await doubleClick();
   await microphone();
   await preferences();
   await links("before");
   ok(`no errors in the browser ${errors.join(" | ")}`, !errors.length);
+  server.close();
+}
+
+try {
+  for (font of FONTS) await check();
 } finally {
   await br.close();
   server?.close();
