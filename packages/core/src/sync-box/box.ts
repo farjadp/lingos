@@ -16,6 +16,12 @@ import { BoxError, derive, fromBase64url, randomBytes, toBase64url, utf8, type B
  *   words key  32 random bytes for each extension. Locks the words it adds, and opens nothing else
  *   recovery code  makes a key that locks a copy of the data key, and a proof for the server
  *   connection code  makes a key that locks the data key or a words key for ten minutes, and the id of that entry
+ *
+ * Where a device keeps the data key, its token and a `newVault` that is on its way: in the browser in an IndexedDB
+ * database of their own, on the phone in secure storage. Never in localStorage, and never in the tables or the store that
+ * `exportAll` writes into a backup: people send backup files to others. Wiping the app deletes that database too.
+ * Every app needs a test that connects, makes a backup file, and searches it for the key, the token and the recovery code,
+ * as base64url, base64, hex and a list of numbers. The same search has to find them in the place where they are kept.
  */
 export type DataKey = Bytes & { readonly __key: "data" };
 export type WordsKey = Bytes & { readonly __key: "words" };
