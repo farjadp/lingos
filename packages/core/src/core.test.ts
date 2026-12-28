@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bumpQuestionVersions, cardsFromCsv, uid, CONTENT_KINDS, CONTENT_SCHEMAS, DEFAULT_CONTENT, fa, makeDump, newFsrsState,
   parseBackup, parseBundle, planSync, previewIntervals, reviewCard, searchWords, streak, type Card,
-  isTooSoon, progress, serverAddress, type Attempt, type Exercise,
+  isTooSoon, offlineContent, progress, serverAddress, type Attempt, type Exercise,
 } from "./index";
 
 const card = (): Card => {
@@ -46,6 +46,88 @@ describe("scheduler", () => {
     expect(new Date(r.card.due) > late).toBe(true);
     expect(r.event.reviewedAt).toBe(late.toISOString());
   });
+  describe("a clock that was corrected back", () => {
+    const right = new Date("2026-01-05T10:00:00Z");
+    // Reviewed while the clock was `ahead` days too early: once (learning), or until the card reached long reviews.
+    const early = (ahead: number, times: number) => {
+      let c = card();
+      const at = new Date(right.getTime() + ahead * 86_400_000);
+      for (let i = 0; i < times; i++) c = reviewCard(c, 4, `e${i}`, at).card;
+      return c;
+    };
+    it.each([[1, 1], [3, 1], [3, 4], [400, 2]])("%i days ahead, %i reviews: shows and saves all four choices", (ahead, times) => {
+      const c = early(ahead, times);
+      const seen = previewIntervals(c, right);
+      expect(seen).toHaveLength(4);
+      for (const o of seen) {
+        expect(o.due > right).toBe(true);
+        const r = reviewCard(c, o.rating, "x", right);
+        expect(r.card.due).toBe(o.due.toISOString());
+        expect(r.card.fsrs).toMatchObject({ last_review: right.toISOString(), elapsed_days: 0, reps: c.fsrs.reps + 1 });
+        // History keeps what was really on the card.
+        expect(r.event).toMatchObject({ before: c.fsrs, reviewedAt: right.toISOString() });
+      }
+    });
+    it("two minutes are enough, when midnight in UTC lies between", () => {
+      const c = reviewCard(card(), 4, "e", new Date("2026-01-06T00:01:00Z")).card;
+      const now = new Date("2026-01-05T23:59:00Z");
+      expect(previewIntervals(c, now)).toHaveLength(4);
+      expect(reviewCard(c, 3, "x", now).card.fsrs.elapsed_days).toBe(0);
+    });
+    it("counts as no time since the last review", () => {
+      const c = early(3, 2);
+      const sameTime = { ...c, fsrs: { ...c.fsrs, last_review: right.toISOString() } };
+      for (const g of [1, 2, 3, 4] as const)
+        expect(reviewCard(c, g, "x", right).card.fsrs).toEqual(reviewCard(sameTime, g, "x", right).card.fsrs);
+    });
+  });
+  it("keeps the normal results exactly as they were", () => {
+    let c = card();
+    const dues = ([3, 3, 4, 1, 3, 2, 3] as const).map((g, i) => {
+      const at = new Date(Date.parse(c.due) + i * 3_600_000);
+      c = reviewCard(c, g, `e${i}`, at).card;
+      return [c.due, c.fsrs.stability, c.fsrs.difficulty];
+    });
+    expect(dues).toMatchInlineSnapshot(`
+      [
+        [
+          "2026-01-01T00:10:00.000Z",
+          2.3065,
+          2.11810397,
+        ],
+        [
+          "2026-01-03T01:10:00.000Z",
+          2.3065,
+          2.11121424,
+        ],
+        [
+          "2026-01-22T03:10:00.000Z",
+          18.53433169,
+          1,
+        ],
+        [
+          "2026-01-22T06:20:00.000Z",
+          2.07793599,
+          7.02698957,
+        ],
+        [
+          "2026-01-24T10:20:00.000Z",
+          2.08074626,
+          7.01519095,
+        ],
+        [
+          "2026-01-28T15:20:00.000Z",
+          4.39191697,
+          8.00377303,
+        ],
+        [
+          "2026-02-05T21:20:00.000Z",
+          9.5708019,
+          7.99099763,
+        ],
+      ]
+    `);
+  });
 });
 
 describe("sync", () => {
@@ -62,6 +144,56 @@ describe("sync", () => {
     const first = planSync(DEFAULT_CONTENT, empty);
     const content = { ...DEFAULT_CONTENT, situation: [{ ...DEFAULT_CONTENT.situation[0], transfers: [] }, ...DEFAULT_CONTENT.situation.slice(1)] };
     expect(planSync(content, { ...empty, ...first }).removeExercises).toEqual(["sit-launch-date:t1"]);
+  });
+});
+
+describe("ready-made cards that leave the content", () => {
+  const first = planSync(DEFAULT_CONTENT, empty);
+  const [c, ...rest] = first.cards;
+  const none = { situation: [], deck: [] };
+  const own = { id: "own", name: "خودم", createdAt: c.createdAt };
+  const media = [{ id: "p1", side: "front" as const }];
+  it.each<[string, Partial<Card>]>([
+    ["new text", { front: "متن من", edited: true }],
+    ["another deck", { deckId: "own", edited: true }],
+    ["another deck, with no mark", { deckId: "own" }],
+    ["a picture", { media, edited: true }],
+    ["a picture, with no mark", { media }],
+    ["tags, with no mark", { tags: ["کار"] }],
+  ])("stay with their deck after the learner's change: %s", (_, change) => {
+    const mine = { ...c, ...change };
+    const p = planSync(none, { ...empty, ...first, decks: [...first.decks, own], cards: [mine, ...rest] });
+    expect(p.removeCards).not.toContain(c.id);
+    expect(p.removeCards).toHaveLength(rest.length);
+    expect(p.removeDecks).not.toContain(mine.deckId);
+  });
+  it("go when nothing was changed", () => {
+    const p = planSync(none, { ...empty, ...first });
+    expect([p.removeCards.length, p.removeDecks]).toEqual([first.cards.length, first.decks.map((d) => d.id)]);
+  });
+  it("a moved card stays when its ready-made deck was deleted", () => {
+    const p = planSync(DEFAULT_CONTENT, { ...empty, decks: [own], cards: [{ ...c, deckId: "own", edited: true }], hidden: [c.deckId] });
+    expect([p.removeCards, p.removeDecks]).toEqual([[], []]);
+  });
+  it("add only: fills what is missing, and leaves every row that is there", () => {
+    const kept = { ...first.situations[0], text: "متن صاحب سرور" };
+    const p = planSync(DEFAULT_CONTENT, { ...empty, situations: [kept, { ...kept, id: "sit-owner" }], addOnly: true });
+    expect(p.situations.map((x) => x.id)).toEqual(first.situations.slice(1).map((x) => x.id));
+    expect(p.exercises.some((e) => e.situationId === kept.id)).toBe(false);
+    expect(p.removeSituations).toEqual([]);
+  });
+});
+
+describe("content without a server", () => {
+  const older = { ...DEFAULT_CONTENT, situation: DEFAULT_CONTENT.situation.slice(1) };
+  it("the app's newer content replaces only its own older copy", () => {
+    expect(offlineContent(undefined)).toEqual({ value: DEFAULT_CONTENT, from: "app", isNew: true });
+    expect(offlineContent({ value: older, from: "app" })).toEqual({ value: DEFAULT_CONTENT, from: "app", isNew: true });
+    expect(offlineContent({ value: JSON.parse(JSON.stringify(DEFAULT_CONTENT)), from: "app" }).isNew).toBe(false);
+  });
+  it("the owner's content stays, and so does a copy with no mark", () => {
+    for (const kept of [{ value: older, from: "server" as const }, { value: older }])
+      expect(offlineContent(kept)).toEqual({ value: older, from: "server", isNew: false });
   });
 });
 
