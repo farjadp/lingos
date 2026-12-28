@@ -715,7 +715,8 @@ try {
     await x.fill("#password", `guess ${i}`);
     const done = x.waitForResponse((r) => r.request().method() === "POST");
     await x.click("button:has-text('ورود')");
-    await (await done).finished();
+    // Not `finished()`: it sometimes never comes, and it has no time limit. The button waits for the whole answer.
+    await done;
     await x.waitForSelector("button:has-text('ورود'):enabled");
     answers.push(await x.locator("[role=alert].error").innerText());
   }
