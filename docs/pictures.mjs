@@ -172,7 +172,7 @@ try {
     console.log(`${name} ${Math.round(file.length / 1024)} KB`);
   };
 
-  for (const n of ["today", "practice", "review", "words", "admin"]) await webp(await picture(windowOf(n), "#pic { width: 1280px; }"), `web-${n}.webp`);
+  for (const n of ["practice", "review", "words", "admin"]) await webp(await picture(windowOf(n), "#pic { width: 1280px; }"), `web-${n}.webp`);
   for (const n of ["today", "practice", "review", "chat"]) await webp(await picture(phoneOf(`phone-${n}`), "#pic { width: 520px; }"), `phone-${n}.webp`);
 
   const hero = (bg) => [
