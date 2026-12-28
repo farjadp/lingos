@@ -48,3 +48,6 @@ dist/
 apps/mobile/ios/
 apps/mobile/android/
 !.env.example
+
+# Worktrees of parallel agents
+.claude/worktrees/
