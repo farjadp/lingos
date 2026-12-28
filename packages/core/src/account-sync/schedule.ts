@@ -36,10 +36,10 @@ export function scheduleOf(events: ReviewEvent[]): FsrsState | null {
 const time = (e: ReviewEvent) => new Date(e.reviewedAt).getTime() || 0;
 
 function next(state: FsrsState, e: ReviewEvent): FsrsState {
-  // The scheduler does not accept a review before the last one.
+  // The scheduler counts a review dated before the last one as one made just now. A date that is damaged becomes the last one.
   const last = state.last_review ? new Date(state.last_review).getTime() || 0 : 0;
   try {
-    return reviewCard({ fsrs: state } as Card, e.rating, e.id, new Date(Math.max(time(e), last))).card.fsrs;
+    return reviewCard({ fsrs: state } as Card, e.rating, e.id, new Date(time(e) || last)).card.fsrs;
   } catch {
     // A damaged state in an edited backup. The saved result is better than nothing.
     return e.after;
