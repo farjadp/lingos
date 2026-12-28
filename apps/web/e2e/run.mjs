@@ -696,6 +696,28 @@ try {
     if (!(await wide(m))) bad.push(u);
   }
   await shot(m, "phone-admin");
+
+  // Someone else guesses, with a new made-up address each time.
+  const x = await open();
+  await x.goto(`${B}/admin/login`);
+  const answers = [];
+  for (let i = 0; i < 6; i++) {
+    await x.setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${i}` });
+    await x.fill("#password", `guess ${i}`);
+    const done = x.waitForResponse((r) => r.request().method() === "POST");
+    await x.click("button:has-text('ورود')");
+    await (await done).finished();
+    await x.waitForSelector("button:has-text('ورود'):enabled");
+    answers.push(await x.locator("[role=alert].error").innerText());
+  }
+  ok("a made-up address gives no extra tries", answers.slice(0, 5).every((t) => t.includes("درست نیست")) && answers[5].includes("تلاش‌ها زیاد شد"));
+  await m.goto(`${B}/admin`);
+  await m.click("text=خروج");
+  await m.waitForURL(/login/);
+  await m.fill("#password", PASSWORD);
+  await m.click("button:has-text('ورود')");
+  await m.waitForSelector("h1:has-text('نمای کلی')");
+  ok("a browser that signed in before still gets in", true);
   ok(`no sideways scroll on a phone ${bad.join(" ")}`, bad.length === 0);
   ok(`no page errors ${errs.join(" | ")}`, errs.length === 0);
   ok("server log is clean", !/error|warn/i.test(log()) || (console.log(log().slice(-1500)), false));

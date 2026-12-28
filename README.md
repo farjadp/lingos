@@ -49,6 +49,10 @@ npm start
 
 Open http://localhost:3000 for the app and http://localhost:3000/admin for the admin panel. Content is kept in a small local database in `apps/web/.data`. For PostgreSQL, set `DATABASE_URL`. All settings are in `apps/web/.env.example`.
 
+**Keep admin on your own computer or home network. Do not open it to the internet.**
+
+If wrong guesses block a new browser, use one that has signed in before, or wait until 15 minutes pass without guesses.
+
 ## AI (optional)
 
 Open http://localhost:3000/admin/ai and enter a key for OpenAI, Google Gemini or Claude. One is enough. Then choose the models, test the connection and turn AI on. Keys are saved encrypted, and the secret that opens them stays in `apps/web/.env.local`. If you change `LINGOS_ACCESS_KEY`, enter the keys again. You can also set `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in that file. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
@@ -103,9 +107,11 @@ Words for everyone come from the admin panel. In the admin word list, open the t
 
 LingOS is under the [MIT License](LICENSE). You may use, change and share it, also commercially, if you keep the copyright notice and the license text.
 
+The MIT License covers the code and content. It does not cover the LingOS name, logo and app icon. If you publish your own version, give it another name and mark.
+
 Parts made by others keep their own licenses. They are not stored in this repository: `npm install` downloads them, and each package has its license text.
 
-- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn) and [Inter](https://github.com/rsms/inter), SIL Open Font License 1.1.
+- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn), [Inter](https://github.com/rsms/inter) and [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), SIL Open Font License 1.1.
 - Icons: [Lucide](https://lucide.dev), ISC License. Some come from Feather, MIT License.
 - Review schedule: [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), MIT License.
 
