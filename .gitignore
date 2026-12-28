@@ -42,6 +42,7 @@ next-env.d.ts
 
 # local database and Expo
 .data/
+*.dump
 .expo/
 dist/
 # Made by `expo prebuild`
