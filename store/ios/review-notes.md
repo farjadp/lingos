@@ -10,7 +10,7 @@ LingOS is English practice for Persian speakers. The interface is in Persian (ri
 - The tabs are: امروز (Today), تمرین (Practice), مرور (Review), واژه‌ها (Words), گفت‌وگو (Talk).
 - Practice: open a situation, type an answer in English and press «ثبت پاسخ» (Save answer). The sample appears only after your own answer.
 - Review: show the answer, then choose one of four grades.
-- «بیشتر» (More), at the bottom of Today, has decks, mistakes, progress and settings.
+- «بیشتر» (More), at the top of Today, has decks, mistakes, progress and settings.
 
 2. AI FEATURES (optional, they need a server)
 AI requests go through a LingOS server. For this review:
