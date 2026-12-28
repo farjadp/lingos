@@ -1,0 +1,9 @@
+# Bought fonts and their licence codes never go into this public repository. See private-font/README.md.
+/private-font/*
+!/private-font/README.md
+*.woff
+*.woff2
+*.ttf
+*.otf
+*.eot
+FontLicense*
