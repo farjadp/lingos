@@ -97,7 +97,7 @@ Words for everyone come from the admin panel. In the admin word list, open the t
 
 ## Project
 
-`apps/web` (Next.js), `apps/mobile` (Expo), `packages/core` (shared logic). Rules and commands for contributors and agents are in `CLAUDE.md`.
+`apps/web` (Next.js), `apps/mobile` (Expo), `packages/core` (shared logic). Rules and commands for contributors and agents are in `CLAUDE.md`. Your own server, updates, backup and restore: `docs/self-hosting.md`.
 
 ## License
 

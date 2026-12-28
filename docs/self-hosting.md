@@ -1,51 +1,50 @@
-# Run your own LingOS
+# Run your own LingOS server
 
-LingOS has no shared public server. You run your own copy, on your computer or on a server you have. Everything here is free.
+This is the optional home server: the web app, the shared content and its admin panel, on a computer you have. There is no shared LingOS server, and everything here is free.
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) and Git. Backups also need Node.js 20 or newer.
+**Keep it at home. Do not open the admin panel to the internet.**
+
+You need [Docker](https://docs.docker.com/get-started/get-docker/), Git, and Node.js 20 or newer for updates and backups.
 
 ## Start
 
-```bash
-git clone https://github.com/farjadp/lingos.git && cd lingos
-```
+1. Get the code:
 
-```bash
-docker compose run --rm password
-```
+   ```bash
+   git clone https://github.com/farjadp/lingos.git && cd lingos
+   ```
 
-```bash
-docker compose up -d --build --wait
-```
+2. Decide who can reach it. Without this step, everyone on your home network can open the app, the admin sign-in page and the published content. The connection is plain http, so use this only on a network you trust. You need it open for `npm run phone`.
+
+   To keep it on this computer only, which is also right for a rented server:
+
+   ```bash
+   echo "LINGOS_BIND=127.0.0.1" >> .env
+   ```
+
+3. Set the admin password:
+
+   ```bash
+   docker compose run --rm password
+   ```
+
+4. Start:
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
 
 Open http://localhost:3000. The admin panel is at http://localhost:3000/admin. The tables and the first content are made for you, and LingOS starts again with Docker.
 
-If port 3000 is busy, put `LINGOS_PORT=3100` in a file named `.env` next to `compose.yaml` and run the last command again.
+- Port 3000 is busy: add `LINGOS_PORT=3100` to `.env` and do step 4 again.
+- A second copy on the same computer: add another name, such as `COMPOSE_PROJECT_NAME=lingos2`, and another port to its `.env` **before** step 3. Without it both copies use the same database.
+- "Permission denied" for `apps/web/.env.local` on Linux, from an older version: `sudo chown "$USER" apps/web/.env.local`
 
 Your cards and answers are in your browser or phone, not on the server. Save them with a backup file from Settings. The rest of this page is about the server's content and settings.
 
-## On a server, with your own address
-
-The database in `compose.yaml` has no password. That is safe because it has no open port, so do not add one.
-
-Only an https address lets browsers use the microphone, and it protects the admin password. With a domain that points to your server, [Caddy](https://caddyserver.com/docs/install) gets the certificate for you:
-
-1. In `.env`, put `LINGOS_PORT=127.0.0.1:3000`, so the app is reachable only through Caddy. Run `docker compose up -d` again.
-2. In `/etc/caddy/Caddyfile`, with your own name:
-
-   ```
-   lingos.example.com {
-       reverse_proxy 127.0.0.1:3000
-   }
-   ```
-
-3. `sudo systemctl reload caddy`
-
-Choose the address before you start to learn. The browser ties your cards to it.
-
 ## Settings
 
-They are in `apps/web/.env.local`, which Git ignores. The password command makes the first two.
+They are in `apps/web/.env.local`, which Git ignores. The password command makes the first two. After a change, run `docker compose up -d`. A restart alone does not read them.
 
 | Name | Use |
 |---|---|
@@ -54,7 +53,7 @@ They are in `apps/web/.env.local`, which Git ignores. The password command makes
 | `LINGOS_CONTACT_EMAIL`, `LINGOS_OPERATOR_NAME` | Shown on `/privacy` and `/support`. Only matters if other people use your copy |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | Optional. `/admin/ai` is easier |
 
-To use your own PostgreSQL without Compose, set `DATABASE_URL` too. The image needs it: a container's own disk is not kept.
+`LINGOS_BIND`, `LINGOS_PORT` and `COMPOSE_PROJECT_NAME` are for Compose. They go in `.env`, next to `compose.yaml`.
 
 ## Is it working?
 
@@ -75,6 +74,24 @@ docker compose logs --tail 50 web
 | `NOT_READY` | The database has no LingOS content |
 | Another code | From PostgreSQL. After an update, usually a failed change to the tables |
 
+## Update
+
+If you installed LingOS before this page existed, run `git pull` once first.
+
+```bash
+node scripts/update.mjs
+```
+
+It saves a backup, gets the newest version and starts it. Changes to the tables are applied at the start. If one fails, all of them are undone and your data stays as it was.
+
+If the new version does not work, go back to the last one that did:
+
+```bash
+node scripts/update.mjs back
+```
+
+Tables are not changed back. The older version works with them, because updates only add. The next update brings you to the newest version again.
+
 ## Back up
 
 ```bash
@@ -83,21 +100,7 @@ node scripts/db.mjs backup
 
 This saves a file in `~/lingos-backups`, readable only by you. Copy it to another disk too. It has your content, admin sessions and encrypted AI keys, so keep it private.
 
-## Update
-
-```bash
-node scripts/db.mjs backup && git rev-parse HEAD > ~/lingos-backups/last-version && git pull && docker compose up -d --build --wait
-```
-
-New changes to the tables are applied at the start. If one fails, all changes from that update are undone, your data stays as it was, and the health check says `503`.
-
-## Go back to the version before
-
-```bash
-git checkout "$(cat ~/lingos-backups/last-version)" && docker compose up -d --build --wait
-```
-
-Tables are not changed back. The older version works with them, because updates only add. Return to the newest version with `git checkout main`.
+`docker compose down` keeps the database. **`docker compose down -v` deletes it.**
 
 ## Restore a backup
 
@@ -116,9 +119,44 @@ A restore never writes over your present data. It fills a new database, and you 
    node scripts/db.mjs swap lingos_restored && docker compose restart web
    ```
 
-The old database is kept as `lingos_before_` and the time. To undo, `swap` to that name and restart. Try steps 1 and 2 once now, so you know your backup is good.
+The old database is kept as `lingos_before_` and the time. To undo, `swap` to that name and restart. When you are sure, delete it to free the space:
 
-For your own PostgreSQL, set `DATABASE_URL` in the shell before these commands.
+```bash
+docker compose exec db dropdb -U postgres lingos_before_the_time
+```
+
+Try steps 1 and 2 once now, so you know your backup is good.
+
+## Optional: a public address
+
+Skip this unless you need the web app away from home. It needs a server on the internet, a domain that points to it, and [Caddy](https://caddyserver.com/docs/install), which gets the https certificate for you.
+
+1. `LINGOS_BIND=127.0.0.1` must be in `.env` **before the first start**. Docker opens its ports past the usual firewall, so without it the app is on the internet over plain http.
+2. In `/etc/caddy/Caddyfile`, with your own name. The first line keeps the admin panel closed:
+
+   ```
+   lingos.example.com {
+       @admin expression path('/admin', '/admin/*') || header({'Next-Action': '*'})
+       respond @admin 404
+       reverse_proxy 127.0.0.1:3000
+   }
+   ```
+
+3. `sudo systemctl reload caddy`
+
+For the admin panel, make a tunnel from your own computer, then open http://localhost:3000/admin:
+
+```bash
+ssh -N -L 3000:127.0.0.1:3000 you@lingos.example.com
+```
+
+Anyone can read the published content at `/api/content`. Drafts are not in it. The browser ties your cards to the address, so choose it before you start to learn.
+
+## Your own PostgreSQL
+
+Without Compose, set `DATABASE_URL` for the server. The image needs it, because a container's own disk is not kept. Set it in the shell too before you use `scripts/db.mjs`. The database user must be allowed to create and rename databases.
+
+The database in `compose.yaml` has no password. That is safe because it has no open port, so do not add one.
 
 ## For contributors
 

@@ -3,9 +3,10 @@ name: lingos
 services:
   web:
     build: .
-    image: lingos-web
+    image: ${COMPOSE_PROJECT_NAME:-lingos}-web
     restart: unless-stopped
-    ports: ["${LINGOS_PORT:-3000}:3000"]
+    # Open to the home network, for `npm run phone`. LINGOS_BIND=127.0.0.1 keeps it on this computer.
+    ports: ["${LINGOS_BIND:+${LINGOS_BIND-}:}${LINGOS_PORT:-3000}:3000"]
     # Password hash, access key and AI keys. Made by: docker compose run --rm password
     env_file:
       - path: apps/web/.env.local
@@ -37,7 +38,9 @@ services:
     profiles: ["setup"]
     image: node:22-slim
     volumes: ["./apps/web:/work"]
-    command: ["node", "/work/scripts/set-password.mjs"]
+    # The container is root. On Linux the private file would be root's too, and Compose could not read it.
+    # So it goes to the owner of the folder.
+    command: ["sh", "-c", "node /work/scripts/set-password.mjs; s=$$?; [ ! -f /work/.env.local ] || chown $$(stat -c %u:%g /work) /work/.env.local; exit $$s"]
 
 volumes:
   db:
