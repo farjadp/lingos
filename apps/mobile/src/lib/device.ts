@@ -29,8 +29,12 @@ const secret = <T,>(slot: string) => ({
   async save(v: T | null) {
     if (web) return v ? localStorage.setItem(slot, JSON.stringify(v)) : localStorage.removeItem(slot);
     // Not copied to another phone, even through a backup of the whole phone.
-    if (v) await SecureStore.setItemAsync(slot, JSON.stringify(v), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-    else await SecureStore.deleteItemAsync(slot);
+    try {
+      if (v) await SecureStore.setItemAsync(slot, JSON.stringify(v), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      else await SecureStore.deleteItemAsync(slot);
+    } catch {
+      throw new Error("حافظهٔ امن گوشی جواب نداد و چیزی عوض نشد. دوباره امتحان کن.");
+    }
   },
 });
 export const savedConnection = secret<Connection>("lingos-connection");

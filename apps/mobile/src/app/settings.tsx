@@ -166,9 +166,10 @@ export default function Settings() {
         <T muted style={{ marginBottom: 8 }}>کارت‌ها، مرورها، موقعیت‌ها، پاسخ‌ها، خطاها و گفت‌وگوها، با کلید هوش مصنوعی و نشانی سرور از این گوشی حذف می‌شوند.</T>
         <Btn kind="ghost" danger disabled={!!job} onPress={() => run("wipe", async () => {
           if (!(await ask("همه چیز پاک شود؟", `${all} با کلید هوش مصنوعی و نشانی سرور پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`, "پاک کن"))) return;
-          await wipeAll(s);
+          // The keys first: if that fails, nothing else is gone and "not deleted" is true.
           await setMyAi(null);
           await connect(null);
+          await wipeAll(s);
           setWiped(wiped + 1);
           setMsg("همه چیز از این گوشی پاک شد.");
         }, "پاک نشد. دوباره امتحان کن.")}>پاک کردن دادهٔ این گوشی</Btn>

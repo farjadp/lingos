@@ -60,8 +60,8 @@ export function AppProvider({ children, loading, failed }: { children: ReactNode
       // The app opens with what is on the phone. The network never blocks it.
       if (!s.get("cache", "content")) {
         // First start. An iPhone keeps saved keys after the app is deleted, so old ones are removed here.
-        await savedConnection.save(null);
-        await savedAi.save(null);
+        // The app must open even when the secure storage does not answer.
+        await Promise.allSettled([savedConnection.save(null), savedAi.save(null)]);
         await applyContent(s, DEFAULT_CONTENT);
       }
       const c = await savedConnection.load();
