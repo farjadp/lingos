@@ -39,7 +39,7 @@ const put = (p, all) => p.evaluate((all) => new Promise((done, fail) => {
   };
 }), all);
 const until = async (f) => {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     if (await f()) return true;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -51,7 +51,7 @@ try {
   br = await chromium.launch({ args: ["--mute-audio"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const open = async (opts = {}, picker = "none") => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
-    ctx.setDefaultTimeout(8000);
+    ctx.setDefaultTimeout(30_000); // a busy computer is slow, not wrong
     await ctx.addInitScript((kind) => {
       SpeechSynthesis.prototype.speak = () => {};
       delete window.showSaveFilePicker;
@@ -293,6 +293,84 @@ try {
   await visit();
   ok("the server's content comes back when it answers", (await cached()).from === "server");
   await o.context().close();
+
+  // ---------- Ready-made content after a restore and after "delete everything", without a server ----------
+  const w = await open();
+  await w.route("**/api/content", (x) => x.abort());
+  const settings = async () => { await w.goto(`${B}/settings`); await w.waitForSelector("text=گرفتن فایل پشتیبان"); await w.waitForTimeout(400); };
+  const backupNow = async () => {
+    await settings();
+    const f = w.waitForEvent("download");
+    await w.click("text=گرفتن فایل پشتیبان");
+    const text = readFileSync(await (await f).path(), "utf8");
+    await no(w);
+    return JSON.parse(text);
+  };
+  const bring = async (dump) => {
+    await settings();
+    await w.setInputFiles("input[type=file]", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dump)) });
+    await yes(w, "جایگزین کن");
+    await w.waitForSelector("text=بازیابی انجام شد");
+    await w.waitForTimeout(300);
+  };
+  const by = (list, id) => list.find((x) => x.id === id);
+  await settings();
+  const plain = await backupNow();
+  ok("a backup says that the app brought its ready-made items", plain.contentFrom === "app");
+  const [q0] = plain.data.exercises.filter((e) => e.kind === "base");
+  const [c0, c1] = plain.data.cards;
+  const old = structuredClone(plain);
+  old.contentFrom = "app";
+  by(old.data.exercises, q0.id).question = "An older question?";
+  by(old.data.cards, c0.id).back = "older text";
+  Object.assign(by(old.data.cards, c1.id), { back: "my own text", edited: true });
+  old.data.situations.push({ ...by(old.data.situations, q0.situationId), id: "sit-gone" });
+  old.data.attempts = [{ ...attempt, exerciseId: q0.id, situationId: q0.situationId }];
+  await bring(old);
+  let d = await rows(w);
+  ok("an older backup gets the app's newer ready-made text at once",
+    by(d.exercises, q0.id).question === q0.question && by(d.cards, c0.id).back === c0.back && !by(d.situations, "sit-gone"));
+  ok("and the learner's own text and answer stay", by(d.cards, c1.id).back === "my own text" && JSON.stringify(d.attempts) === JSON.stringify(old.data.attempts));
+
+  const owners = structuredClone(old);
+  delete owners.contentFrom;
+  await bring(owners);
+  await settings();
+  d = await rows(w);
+  const same = (t) => JSON.stringify(d[t]) === JSON.stringify([...owners.data[t]].sort((x, y) => (x.id < y.id ? -1 : 1)));
+  ok("a backup with the owner's content is not changed or thinned out by the app's", ["situations", "exercises", "decks", "cards"].every(same));
+  ok("its next backup does not call it the app's", (await backupNow()).contentFrom === undefined);
+  await put(w, { meta: [{ key: "hidden", value: ["sit-x"] }] });
+  await settings();
+  await w.click("text=آوردن دوباره");
+  await w.waitForSelector("text=محتوای آماده برگشت");
+  d = await rows(w);
+  ok("asking for hidden items changes no row that is there", ["situations", "exercises", "decks", "cards"].every(same));
+
+  for (const [name, from] of [["the app", "app"], ["the server", "server"]]) {
+    const cx = await open();
+    const whole = { ...now.value };
+    const less = { ...whole, situation: whole.situation.slice(1), deck: [] };
+    let answer = null;
+    await cx.route("**/api/content", (x) => (answer ? x.fulfill({ json: answer }) : x.abort()));
+    if (from === "server") answer = less;
+    await cx.goto(`${B}/settings`);
+    await cx.waitForSelector("text=پاک کردن دادهٔ این مرورگر");
+    await until(async () => (await rows(cx)).situations.length > 0);
+    // The device has an older copy, with fewer items than what comes after the wipe.
+    await put(cx, { cache: [{ key: "content", value: less, from }] });
+    await cx.click("text=پاک کردن دادهٔ این مرورگر");
+    await yes(cx, "پاک کن");
+    await cx.waitForSelector("text=همه چیز از این مرورگر پاک شد");
+    if (from === "server") answer = whole;
+    for (let i = 0; i < 2; i++) { await cx.reload(); await cx.waitForSelector("text=۰ کارت"); await cx.waitForTimeout(500); }
+    let e = await rows(cx);
+    ok(`after deleting everything, new items of ${name} stay away`, e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
+    await cx.click("text=آوردن دوباره");
+    ok(`until the learner asks (${name})`, await until(async () => { e = await rows(cx); return e.situations.length === whole.situation.length && e.decks.length === whole.deck.length; }));
+    await cx.context().close();
+  }
+  await w.context().close();
 
   // ---------- Phone size, both directions ----------
   const m = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: "reduce" });

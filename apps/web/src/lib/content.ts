@@ -1,4 +1,4 @@
-import { allWords, CONTENT_KINDS, DEFAULT_CONTENT, emptyBundle, parseBundle, planSync, type ContentBundle } from "@lingos/core";
+import { allWords, CONTENT_KINDS, emptyBundle, offlineContent, parseBundle, planSync, type ContentBundle, type ContentFrom } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 
@@ -9,15 +9,19 @@ export async function hide(...ids: string[]) {
   await db.meta.put({ key: "hidden", value: [...new Set([...(await hiddenIds()), ...ids])] });
 }
 
-/** `server`: published by the owner. `app`: the content that comes inside this version of the app. */
-export type ContentFrom = "server" | "app";
+/** Set by "delete everything". Until the learner asks, new ready-made items stay away too, from the app or the server. */
+export const NO_READY = "noReadyContent";
 
 /** Everything happens in one transaction, so a review saved at the same moment is not lost. */
-export async function applyContent(content: ContentBundle, from: ContentFrom) {
+export async function applyContent(content: ContentBundle, from: ContentFrom, addOnly = false) {
   await db.transaction(
     "rw",
     [db.situations, db.exercises, db.decks, db.cards, db.meta, db.cache, db.attempts],
     async () => {
+      if (await db.meta.get(NO_READY)) {
+        const have = new Set([...(await db.situations.toCollection().primaryKeys()), ...(await db.decks.toCollection().primaryKeys())]);
+        await hide(...[...content.situation, ...content.deck].map((x) => x.id).filter((id) => !have.has(id)));
+      }
       const plan = planSync(content, {
         situations: await db.situations.toArray(),
         exercises: await db.exercises.toArray(),
@@ -25,6 +29,7 @@ export async function applyContent(content: ContentBundle, from: ContentFrom) {
         cards: await db.cards.toArray(),
         hidden: await hiddenIds(),
         answered: (await db.attempts.orderBy("situationId").uniqueKeys()) as string[],
+        addOnly,
       });
       await db.situations.bulkPut(plan.situations);
       await db.exercises.bulkPut(plan.exercises);
@@ -51,15 +56,6 @@ async function download(): Promise<ContentBundle | null> {
   }
 }
 
-/**
- * What to use without a server. The app's own content is always the newest one: a copy of an older version's
- * content would otherwise stay for good on a device that never reaches a server. The owner's content is never replaced by it.
- */
-async function offlineContent(): Promise<{ value: ContentBundle; from: ContentFrom }> {
-  const kept = await db.cache.get("content");
-  return kept && kept.from !== "app" ? { value: kept.value, from: "server" } : { value: DEFAULT_CONTENT, from: "app" };
-}
-
 /** First visit waits for content. Later visits open at once and refresh behind the page. */
 export async function startContent() {
   const refresh = async () => {
@@ -68,21 +64,25 @@ export async function startContent() {
     return !!fresh;
   };
   const kept = await db.cache.get("content");
+  const own = offlineContent(kept);
   if (kept) {
     // This version of the app may bring newer content of its own. If saving it fails, the older copy still works.
-    if (kept.from === "app" && JSON.stringify(kept.value) !== JSON.stringify(DEFAULT_CONTENT))
-      await applyContent(DEFAULT_CONTENT, "app").catch(() => {});
+    if (own.isNew) await applyContent(own.value, own.from).catch(() => {});
     refresh().catch(() => {});
     return;
   }
-  if (!(await refresh())) await applyContent(DEFAULT_CONTENT, "app");
+  if (!(await refresh())) await applyContent(own.value, own.from);
 }
 
 export async function showHiddenAgain() {
-  await db.meta.delete("hidden");
   const fresh = await download();
-  const { value, from } = fresh ? { value: fresh, from: "server" as const } : await offlineContent();
-  await applyContent(value, from);
+  await db.transaction("rw", db.tables, async () => {
+    await db.meta.bulkDelete(["hidden", NO_READY]);
+    if (fresh) return applyContent(fresh, "server");
+    const { value, from } = offlineContent(await db.cache.get("content"));
+    // After a restore, the rows can be newer than the kept copy, or the owner's own. So only add.
+    await applyContent(value, from, from === "server");
+  });
 }
 
 const EMPTY = emptyBundle();
