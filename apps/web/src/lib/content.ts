@@ -9,7 +9,7 @@ export async function hide(...ids: string[]) {
   await db.meta.put({ key: "hidden", value: [...new Set([...(await hiddenIds()), ...ids])] });
 }
 
-/** Set by "delete everything". Until the learner asks, new ready-made items stay away too, from the app or the server. */
+/** Set by "delete everything". Until the learner asks, the app's own new items stay away too. A server can still bring new ones. */
 export const NO_READY = "noReadyContent";
 
 /** Everything happens in one transaction, so a review saved at the same moment is not lost. */
@@ -18,7 +18,7 @@ export async function applyContent(content: ContentBundle, from: ContentFrom, ad
     "rw",
     [db.situations, db.exercises, db.decks, db.cards, db.meta, db.cache, db.attempts],
     async () => {
-      if (await db.meta.get(NO_READY)) {
+      if (from === "app" && (await db.meta.get(NO_READY))) {
         const have = new Set([...(await db.situations.toCollection().primaryKeys()), ...(await db.decks.toCollection().primaryKeys())]);
         await hide(...[...content.situation, ...content.deck].map((x) => x.id).filter((id) => !have.has(id)));
       }

@@ -31,7 +31,7 @@ export async function restoreAll(d: Dump) {
   });
 }
 
-/** Ready-made content stays away too, until the learner asks for it. */
+/** Ready-made content stays away too, until the learner asks for it or a server brings new items. */
 export async function wipeAll() {
   await db.transaction("rw", db.tables, async () => {
     const content = (await db.cache.get("content"))?.value;

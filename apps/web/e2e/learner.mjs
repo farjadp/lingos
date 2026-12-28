@@ -363,11 +363,18 @@ try {
     await yes(cx, "پاک کن");
     await cx.waitForSelector("text=همه چیز از این مرورگر پاک شد");
     if (from === "server") answer = whole;
-    for (let i = 0; i < 2; i++) { await cx.reload(); await cx.waitForSelector("text=۰ کارت"); await cx.waitForTimeout(500); }
+    for (let i = 0; i < 2; i++) {
+      await cx.reload();
+      await cx.waitForSelector("text=گرفتن فایل پشتیبان");
+      if (from === "server") await until(async () => (await rows(cx)).situations.length > 0);
+      await cx.waitForTimeout(500);
+    }
     let e = await rows(cx);
-    ok(`after deleting everything, new items of ${name} stay away`, e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
+    if (from === "app") ok("after deleting everything, new items of the app stay away", e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
+    else ok("after deleting everything, a server still brings what is new, and nothing that was deleted",
+      e.situations.map((x) => x.id).join() === whole.situation[0].id && e.decks.length === whole.deck.length);
     await cx.click("text=آوردن دوباره");
-    ok(`until the learner asks (${name})`, await until(async () => { e = await rows(cx); return e.situations.length === whole.situation.length && e.decks.length === whole.deck.length; }));
+    ok(`everything comes back when the learner asks (${name})`, await until(async () => { e = await rows(cx); return e.situations.length === whole.situation.length && e.decks.length === whole.deck.length; }));
     await cx.context().close();
   }
   await w.context().close();
