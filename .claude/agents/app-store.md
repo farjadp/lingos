@@ -17,12 +17,12 @@ Check these again, because the code changes. Report each as ready, missing, or n
 
 1. **Server.** The app works alone, but AI, translation, photo words and speech to text need a public https server and an access key. None is deployed. Without one, a reviewer sees features that fail.
 2. **Pages.** Privacy policy and support pages must be public. Neither exists.
-3. **AI consent (guideline 5.1.2).** Before the first text, photo or sound goes to an AI provider, the app must name who gets it and ask. A button label alone may not be enough. Check each AI screen.
+3. **AI consent (guideline 5.1.2).** Before the first text, photo or sound goes to an AI provider, the app must name who gets it and ask. Done on the phone: `useConsent` in `apps/mobile/src/lib/app.tsx` asks by name before the first request, and the server refuses another service. A new AI screen must use `useAi`.
 4. **Native settings.** Run `npx expo config --type introspect` in `apps/mobile`. Look for:
-   - `ios.config.usesNonExemptEncryption`: not set.
-   - `supportsTablet`: true, but iPad is not tested. Set it to false or test iPad.
-   - Face ID text: added by `expo-secure-store` in English, and the app does not use Face ID.
-   - `NSAllowsArbitraryLoads`: true in the config. Check the archive. The app itself allows http only for home addresses, so ask for local networking only.
+   - `ITSAppUsesNonExemptEncryption`: false.
+   - `supportsTablet`: false. Test iPad before it becomes true. After a release with iPad, it cannot be removed.
+   - Face ID text: must be absent. The app does not use Face ID.
+   - `NSAllowsArbitraryLoads`: false, with `NSAllowsLocalNetworking` true. Check the archive too.
    - `UIBackgroundModes`: must have no `audio`.
    - Permission texts: must be true for every use, including pictures and recordings kept on cards.
 5. **Bundle ID and version.** `app.lingos.mobile` cannot change after release. Confirm it and the version with the owner before the first upload.
