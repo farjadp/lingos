@@ -1,0 +1,13 @@
+import path from "node:path";
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  // Plain files for any static host. No server, database or key belongs to this site.
+  output: "export",
+  // /privacy/ is a folder with an index.html, which is also how the exported public pages are saved.
+  trailingSlash: true,
+  transpilePackages: ["@lingos/core"],
+  turbopack: { root: path.join(__dirname, "../..") },
+};
+
+export default nextConfig;
