@@ -109,6 +109,21 @@ async function links(state) {
   await p.context().close();
 }
 
+/** The two sentences of the headline take one line each at every width. */
+async function headline() {
+  const p = await open();
+  await p.goto(B, { waitUntil: "networkidle" });
+  await p.evaluate(() => document.fonts.ready);
+  const wrong = [];
+  for (let width = 320; width <= 2600; width += 2) {
+    await p.setViewportSize({ width, height: 844 });
+    const lines = await p.evaluate(() => [...document.querySelectorAll("h1 span")].map((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))));
+    if (lines.join() !== "1,1") wrong.push(width);
+  }
+  ok(`the headline has two lines at every width from 320 to 2600px ${wrong.length ? `(not from ${wrong[0]} to ${wrong.at(-1)})` : ""}`, !wrong.length);
+  await p.context().close();
+}
+
 /** The page is in the font it was built for, and the headline keeps its place while that font arrives. */
 async function type() {
   const media = readdirSync(path.join(cwd, "out/_next/static/media"));
@@ -261,7 +276,7 @@ async function check() {
   if (font === "kalameh") {
     let message = "";
     try { build(released); } catch (e) { message = String(e.stderr); }
-    ok("a public build with the bought font and no licence code stops and says why", message.includes("public address and contains Kalameh"));
+    ok("a public build with the bought font and no licence code stops and says why", message.includes("for the public (SITE_URL, LINGOS_WEB_APP_URL) and contains Kalameh"));
     released.KALAMEH_LICENCE = "000000"; // Not a real code.
   }
   build({ ...released, SITE_LISTED: "true" });
@@ -301,6 +316,7 @@ async function check() {
   ok("before: AshaVid has no link", before.includes("AshaVid") && !/<a [^>]*><span[^>]*>AshaVid/.test(before));
   ok("before: the sitemap is empty", !read("sitemap.xml").includes("<loc>"));
   ok("no promise of sync, accounts or other apps", !/همگام|حساب کاربری|یک حساب|اپل واچ|افزونه|Apple Watch|extension|\bsync\b/i.test(before.replace(/<[^>]*>/g, " ")));
+  await headline();
   await type();
   await exercise();
   await doubleClick();
