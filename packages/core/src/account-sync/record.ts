@@ -18,18 +18,27 @@ export const RECORD_FORMAT = 1;
  * the clock does: see `ticker`.
  */
 export type Stamp = string;
-const MAX_TIME = 8.64e15;
+/** The year 2100. A later time is an error, and one such time would push every change after it there too. */
+export const MAX_TIME = Date.UTC(2100, 0);
 const MAX_COUNT = 9999999;
 const stamp = (t: number, n: number, device: string): Stamp =>
   `${String(t).padStart(16, "0")}.${String(n).padStart(7, "0")}.${device}`;
 const STAMP = /^\d{16}\.\d{7}\.[A-Za-z0-9-]{0,64}$/;
+const STAMP_LENGTH = 25;
 export const stampTime = (s: Stamp) => Number(s.slice(0, 16));
+const deviceOf = (s: Stamp) => s.slice(STAMP_LENGTH);
 
 /** For data from before the account. Its real change time is unknown, so any later change wins over it. */
 export const BIRTH = stamp(0, 0, "");
 /** Same, for a card the learner is known to have changed. */
 export const BIRTH_EDITED = stamp(0, 1, "");
+/** Made before the account. Only these times have no device. */
+export const isBirth = (s: Stamp) => s.length === STAMP_LENGTH;
 
+/**
+ * `device` needs a new random id each time a device joins, also when it joins again. With an old id
+ * the others would take its new changes for ones they have seen.
+ */
 export interface Clock { device: string; now: Date }
 
 /** Gives stamps later than every stamp this device has seen, whatever its clock says. */
@@ -40,33 +49,46 @@ export function ticker(records: Iterable<SyncRecord>, clock: Clock): () => Stamp
   let t = stampTime(last);
   let n = Number(last.slice(17, 24));
   const now = clock.now.getTime();
-  if (now > t && now <= MAX_TIME) [t, n] = [Math.floor(now), -1];
+  if (now > t && now < MAX_TIME) [t, n] = [Math.floor(now), -1];
   return () => {
     if (++n > MAX_COUNT) [t, n] = [t + 1, 0];
     return stamp(t, n, clock.device);
   };
 }
 
-export interface Cell { v: unknown; at: Stamp }
+/**
+ * A change that somebody had seen: its time, or a print of the value when it has no real time.
+ * A list of these holds only the latest change of each device, because a device that has seen one
+ * change to a record has seen the earlier ones too.
+ */
+export type Mark = string;
+export interface Cell {
+  v: unknown;
+  at: Stamp;
+  /** What the writer had seen of this field. A value that is not in here was lost without anyone knowing. */
+  past?: Mark[];
+}
 export interface SyncRecord {
   format: number;
   table: RecordTable;
   id: string;
-  /** Deleted when `on` is false. Fields belong to one life: a deleted thing drops them. */
-  life: { on: boolean; at: Stamp };
+  /**
+   * Deleted when `on` is false. Fields belong to one life: a deleted thing drops them.
+   * `past`: what the device had seen when it started this life or ended the last one.
+   */
+  life: { on: boolean; at: Stamp; past?: Mark[] };
   cells: Record<string, Cell>;
 }
 export type RecordSet = ReadonlyMap<string, SyncRecord>;
 
 export const recordKey = (r: Pick<SyncRecord, "table" | "id">) => `${r.table}/${r.id}`;
-export const toSet = (list: Iterable<SyncRecord>): Map<string, SyncRecord> => {
-  const m = new Map<string, SyncRecord>();
-  for (const r of list) m.set(recordKey(r), r);
-  return m;
-};
 export function* stampsOf(r: SyncRecord) {
   yield r.life.at;
-  for (const f in r.cells) yield r.cells[f].at;
+  for (const m of r.life.past ?? []) if (!isPrint(m)) yield m;
+  for (const f in r.cells) {
+    yield r.cells[f].at;
+    for (const m of r.cells[f].past ?? []) if (!isPrint(m)) yield m;
+  }
 }
 
 /** The same text for the same value, whatever the order of its keys. */
@@ -92,14 +114,60 @@ function print(text: string): string {
   return [b, a].map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
 }
 
+// ---------------------------------------------------------------- what a writer had seen
+
+const isPrint = (m: Mark) => m.startsWith("0:");
+export const markOf = (c: Cell): Mark => (isBirth(c.at) ? `0:${print(canonical(c.v))}` : c.at);
+
+export function joinMarks(...lists: (Mark[] | undefined)[]): Mark[] {
+  const latest = new Map<string, Mark>();
+  for (const list of lists)
+    for (const m of list ?? []) {
+      const key = isPrint(m) ? m : deviceOf(m);
+      if (!latest.has(key) || m > latest.get(key)!) latest.set(key, m);
+    }
+  return [...latest.values()].sort();
+}
+
+/** Marks to save with a change made at `at`. A device always knows its own earlier changes. */
+export function pastFor(at: Stamp, ...lists: (Mark[] | undefined)[]): { past?: Mark[] } {
+  const past = joinMarks(...lists).filter((m) => isPrint(m) || deviceOf(m) !== deviceOf(at));
+  return past.length ? { past } : {};
+}
+
+/** Whether the writer of `by` had seen the value in `c`. */
+export function knew(by: { at: Stamp; past?: Mark[] } | undefined, c: Cell): boolean {
+  if (!by) return false;
+  if (isBirth(c.at)) return !!by.past?.includes(markOf(c));
+  const seen = (m: Stamp) => !isPrint(m) && !isBirth(m) && deviceOf(m) === deviceOf(c.at);
+  return (seen(by.at) && by.at > c.at) || !!by.past?.some((m) => seen(m) && m >= c.at);
+}
+
+/**
+ * Everything seen of a record, for the moment it is deleted or comes back. `shown`: false when this
+ * device had the record and never showed it, so its text was not seen by the learner here.
+ */
+export const seenOf = (r: SyncRecord, shown = true): Mark[] =>
+  joinMarks(r.life.past, ...Object.entries(r.cells).filter(([f]) => ruleOf(r.table, f) === "last")
+    .flatMap(([, c]) => [shown || (c.at === BIRTH && r.table !== "errors") ? [markOf(c)] : [], c.past]));
+
 // ---------------------------------------------------------------- fields
 
 /** Returns a clean copy, or undefined when the value cannot be used. */
 type Clean = (v: unknown) => unknown;
-const text: Clean = (v) => (typeof v === "string" ? v : undefined);
-const num: Clean = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const MAX_TEXT = 200000;
+const MAX_ID = 200;
+const MAX_LIST = 1000;
+const short = (max: number): Clean => (v) => (typeof v === "string" && v.length <= max ? v : undefined);
+const text = short(MAX_TEXT);
+const id: Clean = (v) => (v === "" ? undefined : short(MAX_ID)(v));
+/** ISO text, also only a year, as very old files may have. */
+const date: Clean = (v) => (typeof v === "string" && v.length <= 40 && /^\d{4}(-|$)/.test(v) && Number.isFinite(Date.parse(v)) ? v : undefined);
+const num = (min: number, max: number): Clean => (v) => (typeof v === "number" && v >= min && v <= max ? v : undefined);
+const int = (min: number, max: number): Clean => (v) => (Number.isInteger(v) ? num(min, max)(v) : undefined);
+const one = (...values: string[]): Clean => (v) => (values.includes(v as string) ? v : undefined);
 const bool: Clean = (v) => (typeof v === "boolean" ? v : undefined);
-const texts: Clean = (v) => (Array.isArray(v) && v.every((x) => typeof x === "string") ? [...v] : undefined);
+const texts: Clean = (v) => (Array.isArray(v) && v.length <= MAX_LIST && v.every((x) => text(x) !== undefined) ? [...v] : undefined);
 const shape = (need: Record<string, Clean>, may: Record<string, Clean> = {}): Clean => (v) => {
   if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
   const out: Record<string, unknown> = {};
@@ -112,14 +180,23 @@ const shape = (need: Record<string, Clean>, may: Record<string, Clean> = {}): Cl
   return out;
 };
 const listOf = (item: Clean): Clean => (v) => {
-  if (!Array.isArray(v)) return undefined;
+  if (!Array.isArray(v) || v.length > MAX_LIST) return undefined;
   const out = v.map(item);
   return out.includes(undefined) ? undefined : out;
 };
-const state = shape(
-  { due: text, stability: num, difficulty: num, elapsed_days: num, scheduled_days: num, learning_steps: num, reps: num, lapses: num, state: num },
-  { last_review: text },
+const MANY = 1e9;
+const fsrsShape = shape(
+  {
+    due: date, stability: num(0, MANY), difficulty: num(0, 10), elapsed_days: num(0, MANY), scheduled_days: num(0, MANY),
+    learning_steps: int(0, MANY), reps: int(0, MANY), lapses: int(0, MANY), state: int(0, 3),
+  },
+  { last_review: date },
 );
+/** The scheduler cannot go on from a learned card without stability. */
+const state: Clean = (v) => {
+  const s = fsrsShape(v) as { state: number; stability: number } | undefined;
+  return s && (s.state === 0 || s.stability > 0) ? s : undefined;
+};
 
 /**
  * How two values of one field join.
@@ -130,6 +207,8 @@ export type Rule = "last" | "once" | "flag" | "max";
 type Field = [Clean, Rule?];
 interface Spec {
   fields: Record<string, Field>;
+  /** Without these a row means nothing: it is not sent, and not accepted. */
+  need?: string[];
   /** Written once and never changed. The content is part of the id, so two versions are two records. */
   frozen?: string[];
   /** Goes on and off (hidden, known). The latest one wins, also for the first time. */
@@ -139,41 +218,46 @@ interface Spec {
 }
 
 export const SPECS = {
-  decks: { fields: { name: [text], createdAt: [text] }, keeps: true },
+  decks: { fields: { name: [text], createdAt: [date] }, need: ["name"], keeps: true },
   cards: {
     fields: {
-      deckId: [text], front: [text], back: [text], example: [text], fa: [text],
-      media: [listOf(shape({ id: text, side: text }, { kind: text }))], tags: [texts], edited: [bool, "flag"],
-      source: [text], sourceId: [text], createdAt: [text],
+      /** One field for all sides: a question from one device never meets an answer from another. */
+      text: [shape({ front: text, back: text }, { example: text, fa: text })],
+      deckId: [id], media: [listOf(shape({ id, side: one("front", "back") }, { kind: one("audio") }))], tags: [texts], edited: [bool, "flag"],
+      source: [one("manual", "practice", "error", "sample", "word", "chat", "photo")], sourceId: [id], createdAt: [date],
       /** Only for a card without reviews. With reviews, the schedule comes from them. */
       fsrs: [state, "once"],
     },
+    need: ["text", "deckId"],
   },
   reviews: {
-    fields: { cardId: [text, "once"], rating: [num, "once"], reviewedAt: [text, "once"], before: [state, "once"], after: [state, "once"], schedulerVersion: [text, "once"] },
+    fields: { cardId: [id, "once"], rating: [int(1, 4), "once"], reviewedAt: [date, "once"], before: [state, "once"], after: [state, "once"], schedulerVersion: [id, "once"] },
+    need: ["cardId", "rating", "reviewedAt"],
     frozen: ["cardId", "rating", "reviewedAt", "before", "after", "schedulerVersion"],
   },
-  situations: { fields: { text: [text], context: [text], goal: [text], sourceType: [text], createdAt: [text] } },
+  situations: { fields: { text: [text], context: [text], goal: [text], sourceType: [one("manual", "sample")], createdAt: [date] }, need: ["text"] },
   exercises: {
     fields: {
-      situationId: [text], kind: [text], question: [text], goal: [text], hint: [text], sample: [text],
-      targetPhrase: [text], version: [num], createdAt: [text],
+      situationId: [id], kind: [one("base", "transfer")], question: [text], goal: [text], hint: [text], sample: [text],
+      targetPhrase: [text], version: [int(0, MANY)], createdAt: [date],
     },
+    need: ["situationId", "question"],
   },
   attempts: {
     fields: {
-      exerciseId: [text, "once"], situationId: [text, "once"], kind: [text, "once"], questionVersion: [num, "once"],
-      questionText: [text, "once"], firstAnswer: [text, "once"], usedHint: [bool, "once"], startedAt: [text, "once"], createdAt: [text, "once"],
-      usedSample: [bool, "flag"], usedAi: [bool, "flag"], focusPoint: [text], rewrite: [text], transferScore: [num], scoreReason: [text],
+      exerciseId: [id, "once"], situationId: [id, "once"], kind: [one("base", "transfer"), "once"], questionVersion: [int(0, MANY), "once"],
+      questionText: [text, "once"], firstAnswer: [text, "once"], usedHint: [bool, "once"], startedAt: [date, "once"], createdAt: [date, "once"],
+      usedSample: [bool, "flag"], usedAi: [bool, "flag"], focusPoint: [text], rewrite: [text], transferScore: [int(0, 2)], scoreReason: [text],
     },
+    need: ["exerciseId", "situationId", "firstAnswer"],
     frozen: ["exerciseId", "situationId", "kind", "questionVersion", "questionText", "firstAnswer", "usedHint", "startedAt", "createdAt"],
   },
-  errors: { fields: { title: [text], reason: [text], createdAt: [text] }, keeps: true },
-  occurrences: { fields: { errorId: [text], original: [text], corrected: [text], attemptId: [text], createdAt: [text] } },
-  chats: { fields: { partnerId: [text], partnerName: [text], createdAt: [text], updatedAt: [text, "max"], coachNote: [text] } },
-  messages: { fields: { chatId: [text], role: [text], text: [text], correction: [text], createdAt: [text] } },
+  errors: { fields: { title: [text], reason: [text], createdAt: [date] }, need: ["title"], keeps: true },
+  occurrences: { fields: { errorId: [id], original: [text], corrected: [text], attemptId: [id], createdAt: [date] }, need: ["errorId", "original"] },
+  chats: { fields: { partnerId: [id], partnerName: [text], createdAt: [date], updatedAt: [date, "max"], coachNote: [text] }, need: ["partnerId"] },
+  messages: { fields: { chatId: [id], role: [one("user", "partner")], text: [text], correction: [text], createdAt: [date] }, need: ["chatId", "role", "text"] },
   // The parts of `meta`, one record for each word or setting.
-  words: { fields: { word: [shape({ headword: text, fa: texts, example: text })] } },
+  words: { fields: { word: [shape({ headword: text, fa: texts, example: text })] }, need: ["word"] },
   known: { fields: {}, toggle: true },
   hidden: { fields: {}, toggle: true },
   settings: { fields: { value: [(v) => v] } },
@@ -186,9 +270,9 @@ export const ruleOf = (t: RecordTable, field: string): Rule => specOf(t).fields[
 
 /** The only rows of `meta` that travel. `lastExport` belongs to one device, and unknown rows stay where they are. */
 export const SETTINGS: Record<string, Clean> = {
-  newPerDay: num,
+  newPerDay: int(1, 1000),
   focus: text,
-  wordsDay: text,
+  wordsDay: short(40),
   customPartner: (v) => partnerSchema.safeParse(v).data,
 };
 
@@ -197,6 +281,23 @@ export function cleanField(table: RecordTable, id: string, field: string, v: unk
   const fields = specOf(table).fields;
   return Object.hasOwn(fields, field) ? fields[field][0](v) : undefined;
 }
+
+/** The sides of a card are separate in a row and one field in a record. */
+const SIDES = ["front", "back", "example", "fa"];
+export function fieldsOfRow(table: RecordTable, row: Record<string, unknown>): Record<string, unknown> {
+  if (table !== "cards") return row;
+  const rest = Object.fromEntries(Object.entries(row).filter(([f]) => !SIDES.includes(f)));
+  return { ...rest, text: Object.fromEntries(SIDES.filter((f) => row[f] != null).map((f) => [f, row[f]])) };
+}
+export function rowOfFields(table: RecordTable, fields: Record<string, unknown>): Record<string, unknown> {
+  if (table !== "cards") return fields;
+  if (!("text" in fields)) return fields;
+  const { text: sides, ...rest } = fields;
+  return { ...rest, ...Object.fromEntries(SIDES.map((f) => [f, (sides as Record<string, unknown> | null)?.[f] ?? null])) };
+}
+
+export const goodId = (v: unknown): v is string => id(v) !== undefined;
+export const lacks = (table: RecordTable, values: Record<string, unknown>) => (specOf(table).need ?? []).find((f) => values[f] == null);
 
 /** Record id of a row that is written once: the row's id and a print of what was written. */
 export function frozenId(table: RecordTable, rowId: string, values: Record<string, unknown>): string {
@@ -228,6 +329,14 @@ export class RecordError extends Error {
   }
 }
 
+const goodStamp = (s: unknown): s is Stamp => typeof s === "string" && STAMP.test(s) && stampTime(s) < MAX_TIME && (!isBirth(s) || stampTime(s) === 0);
+const goodPast = (v: unknown) =>
+  v === undefined || (Array.isArray(v) && v.length > 0 && v.length <= MAX_LIST
+    && v.every((m) => typeof m === "string" && (isPrint(m) ? /^0:[0-9a-f]{16}$/.test(m) : goodStamp(m) && !isBirth(m)))
+    && same(joinMarks(v), v));
+/** Checked before anything walks through the value, because a very deep one stops the program. */
+const flat = (v: unknown, depth = 6): boolean => !v || typeof v !== "object" || (depth > 0 && Object.values(v).every((x) => flat(x, depth - 1)));
+
 /** Check one decrypted record. The error never holds the learner's text. */
 export function parseRecord(input: unknown): SyncRecord {
   const bad = () => new RecordError("damaged");
@@ -236,20 +345,19 @@ export function parseRecord(input: unknown): SyncRecord {
   if (typeof r.format !== "number") throw bad();
   if (r.format > RECORD_FORMAT) throw new RecordError("update_app");
   const { table, id, life } = r;
-  if (r.format !== RECORD_FORMAT || typeof table !== "string" || !Object.hasOwn(SPECS, table) || typeof id !== "string" || !id) throw bad();
-  if (typeof life?.on !== "boolean" || typeof life.at !== "string" || !STAMP.test(life.at) || stampTime(life.at) > MAX_TIME) throw bad();
+  if (r.format !== RECORD_FORMAT || typeof table !== "string" || !Object.hasOwn(SPECS, table) || !goodId(id)) throw bad();
+  if (typeof life?.on !== "boolean" || !goodStamp(life.at) || !goodPast(life.past)) throw bad();
   if (!r.cells || typeof r.cells !== "object" || Array.isArray(r.cells)) throw bad();
   const cells: Record<string, Cell> = {};
   for (const [f, c] of Object.entries(r.cells)) {
-    if (!c || typeof c.at !== "string" || !STAMP.test(c.at) || stampTime(c.at) > MAX_TIME || c.v === undefined) throw bad();
+    if (!c || !goodStamp(c.at) || !goodPast(c.past) || c.v === undefined || !flat(c.v)) throw bad();
     const known = table === "settings" ? f === "value" && Object.hasOwn(SETTINGS, id) : Object.hasOwn(specOf(table).fields, f);
     if (!known || (c.v !== null && !same(cleanField(table, id, f, c.v) ?? null, c.v))) throw bad();
-    cells[f] = { v: c.v, at: c.at };
+    cells[f] = { v: c.v, at: c.at, ...(c.past && { past: c.past }) };
   }
+  const values = Object.fromEntries(Object.entries(cells).map(([f, c]) => [f, c.v]));
+  if (life.on ? lacks(table, values) || (table === "settings" && !cells.value) : !specOf(table).keeps && Object.keys(cells).length) throw bad();
   if (table === "words" && !isMine({ id })) throw bad();
-  if (life.on && specOf(table).frozen) {
-    const values = Object.fromEntries(Object.entries(cells).map(([f, c]) => [f, c.v]));
-    if (frozenId(table, baseId(id), values) !== id) throw bad();
-  }
-  return { format: RECORD_FORMAT, table, id, life: { on: life.on, at: life.at }, cells };
+  if (life.on && specOf(table).frozen && frozenId(table, baseId(id), values) !== id) throw bad();
+  return { format: RECORD_FORMAT, table, id, life: { on: life.on, at: life.at, ...(life.past && { past: life.past }) }, cells };
 }

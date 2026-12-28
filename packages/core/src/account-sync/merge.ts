@@ -1,4 +1,4 @@
-import { BIRTH, canonical, isReady, ruleOf, same, stampTime, type Cell, type RecordSet, type RecordTable, type Rule, type SyncRecord } from "./record";
+import { BIRTH, canonical, isReady, joinMarks, knew, markOf, recordKey, ruleOf, same, type Cell, type Mark, type RecordSet, type RecordTable, type Rule, type SyncRecord } from "./record";
 
 /**
  * Every join below picks the greater of two values in a fixed order. That is why the order of
@@ -7,7 +7,14 @@ import { BIRTH, canonical, isReady, ruleOf, same, stampTime, type Cell, type Rec
 
 /** An empty value loses a tie. */
 const rank = (v: unknown) => (v === null ? "" : canonical(v));
-const later = (a: Cell, b: Cell) => (a.at !== b.at ? (a.at > b.at ? a : b) : rank(a.v) >= rank(b.v) ? a : b);
+/** One change that two devices know more or less about: both are right. */
+export function withPast<T extends { past?: Mark[] }>(a: T, more: Mark[] | undefined): T {
+  if (!more?.length) return a;
+  const past = joinMarks(a.past, more);
+  return same(past, a.past) ? a : { ...a, past };
+}
+const later = (a: Cell, b: Cell) =>
+  a.at !== b.at ? (a.at > b.at ? a : b) : same(a.v, b.v) ? withPast(a, b.past) : rank(a.v) > rank(b.v) ? a : b;
 
 export function joinCell(rule: Rule, a: Cell, b: Cell): Cell {
   if (rule === "once" && a.at !== b.at) return a.at < b.at ? a : b;
@@ -23,7 +30,17 @@ export function mergeRecord(a: SyncRecord, b: SyncRecord): SyncRecord {
   if (!sameLife(a, b)) return laterLife(a, b) ? a : b;
   const cells: Record<string, Cell> = { ...a.cells };
   for (const f in b.cells) cells[f] = cells[f] ? joinCell(ruleOf(a.table, f), cells[f], b.cells[f]) : b.cells[f];
-  return { ...a, cells };
+  return { ...a, life: withPast(a.life, b.life.past), cells };
+}
+
+/** One set from any list. Two copies of one record are joined, whichever comes first. */
+export function toSet(list: Iterable<SyncRecord>): Map<string, SyncRecord> {
+  const out = new Map<string, SyncRecord>();
+  for (const r of list) {
+    const old = out.get(recordKey(r));
+    out.set(recordKey(r), old ? mergeRecord(old, r) : r);
+  }
+  return out;
 }
 
 export function mergeSets(a: RecordSet, b: RecordSet): Map<string, SyncRecord> {
@@ -39,41 +56,39 @@ export function mergeSets(a: RecordSet, b: RecordSet): Map<string, SyncRecord> {
 export interface Conflict {
   table: RecordTable;
   id: string;
+  /** For a card, `text` is all its sides together. */
   field: string;
   kept: unknown;
   dropped: unknown;
-  /** `changed`: another change to the same field won. `deleted`: the thing was deleted on another device. */
+  /** `changed`: another change won. `deleted`: the thing was deleted or hidden on another device. */
   reason: "changed" | "deleted";
 }
 
-/** What a merge of `local` and `remote` throws away, compared with what both sides knew before. */
-export function findConflicts(base: RecordSet, local: RecordSet, remote: RecordSet): Conflict[] {
-  const out: Conflict[] = [];
-  for (const [k, r] of remote) {
-    const l = local.get(k);
-    if (!l) continue;
-    const b = base.get(k);
-    const fresh = (c: Cell | undefined, f: string) => !!c && c.at !== b?.cells[f]?.at && ruleOf(r.table, f) === "last";
-    const add = (f: string, kept: unknown, dropped: unknown, reason: Conflict["reason"]) =>
-      void out.push({ table: r.table, id: r.id, field: f, kept, dropped, reason });
-    if (sameLife(l, r)) {
-      for (const f in r.cells) {
-        const [x, y] = [l.cells[f], r.cells[f]];
-        if (!fresh(x, f) || !fresh(y, f) || same(x.v, y.v)) continue;
-        // Two copies of a ready-made text differ when one device has older content. That is not the learner's.
-        if (isReady(r) && (x.at === BIRTH || y.at === BIRTH)) continue;
-        const kept = later(x, y);
-        add(f, kept.v, (kept === x ? y : x).v, "changed");
-      }
-      continue;
-    }
-    const [won, lost] = laterLife(l, r) ? [l, r] : [r, l];
-    for (const f in lost.cells) {
-      const c = lost.cells[f];
-      if (!fresh(c, f) || stampTime(c.at) === 0 || c.v === null) continue;
-      const kept = won.life.on ? (won.cells[f]?.v ?? null) : null;
-      if (!same(kept, c.v)) add(f, kept, c.v, won.life.on ? "changed" : "deleted");
-    }
+/**
+ * What `piece` had and `merged` does not, when whoever changed or deleted it had not seen it.
+ *
+ * This does not ask what this device saved or sent before. The winning change itself says what its
+ * writer had seen, so a change that waited offline for a week counts the same as a new one.
+ *
+ * The record that comes back says that these losses are known. Other devices then stay quiet.
+ */
+export function findLosses(piece: SyncRecord, merged: SyncRecord): { record: SyncRecord; conflicts: Conflict[] } {
+  const conflicts: Conflict[] = [];
+  if (!piece.life.on) return { record: merged, conflicts };
+  const marks: Mark[] = [];
+  const cells = { ...merged.cells };
+  const alive = sameLife(piece, merged);
+  for (const [f, c] of Object.entries(piece.cells)) {
+    const won = merged.cells[f] as Cell | undefined;
+    const kept = merged.life.on ? (won?.v ?? null) : null;
+    if (ruleOf(piece.table, f) !== "last" || c.v === null || same(c.v, kept) || knew(won, c) || (!alive && knew(merged.life, c))) continue;
+    // Which day the words were met is not something the learner wrote.
+    if (piece.table === "settings" && piece.id === "wordsDay") continue;
+    // Two copies of a ready-made text differ when one device has older content. That is not the learner's.
+    if (isReady(piece) && (c.at === BIRTH || (alive && won?.at === BIRTH))) continue;
+    conflicts.push({ table: piece.table, id: piece.id, field: f, kept, dropped: c.v, reason: merged.life.on ? "changed" : "deleted" });
+    if (alive && won) cells[f] = withPast(won, [markOf(c)]);
+    else marks.push(markOf(c));
   }
-  return out;
+  return { record: conflicts.length ? { ...merged, life: withPast(merged.life, marks), cells } : merged, conflicts };
 }

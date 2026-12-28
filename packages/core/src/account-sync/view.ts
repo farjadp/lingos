@@ -2,7 +2,7 @@ import type { Dump } from "../backup";
 import { myWord, myWords } from "../mywords";
 import { newFsrsState } from "../scheduler";
 import type { CardMedia, ReviewEvent, TableName } from "../types";
-import { baseId, frozenId, isReady, isReadyDeck, recordKey, same, SETTINGS, specOf, type RecordSet, type RecordTable, type SyncRecord } from "./record";
+import { baseId, cleanField, fieldsOfRow, frozenId, isReady, isReadyDeck, recordKey, rowOfFields, same, SETTINGS, specOf, type RecordSet, type RecordTable, type SyncRecord } from "./record";
 import { scheduleOf } from "./schedule";
 
 export type Row = Record<string, unknown>;
@@ -65,21 +65,24 @@ export function look(records: RecordSet) {
       default: return r.life.on;
     }
   };
-  /** Field values as the device shows them, with links to the joined deck or mistake. */
-  const shown = (r: SyncRecord): Row => {
+  /** Field values as the device has them, with links to the joined deck or mistake. */
+  const values = (r: SyncRecord): Row => {
     const out: Row = {};
     for (const f in r.cells) out[f] = r.cells[f].v;
     if (r.table === "cards" && typeof out.deckId === "string") out.deckId = deckOf(out.deckId);
     if (r.table === "occurrences" && typeof out.errorId === "string") out.errorId = errorOf(out.errorId);
     return out;
   };
-  return { all, get, hidden, visible, shown, deckOf, errorOf };
+  /** The same as a row. */
+  const shown = (r: SyncRecord): Row => rowOfFields(r.table, values(r));
+  return { all, get, hidden, visible, values, shown, deckOf, errorOf };
 }
 export type Look = ReturnType<typeof look>;
 
 /** Record id of a row. */
-export function idOfRow(table: RowTable, row: Row, values: Row = row): string {
-  return specOf(table).frozen ? frozenId(table, row.id as string, values) : (row.id as string);
+export function idOfRow(table: RowTable, row: Row): string {
+  const id = row.id as string;
+  return specOf(table).frozen ? frozenId(table, id, Object.fromEntries((specOf(table).frozen ?? []).map((f) => [f, cleanField(table, id, f, row[f])]))) : id;
 }
 
 /** Save all of it in one transaction. Rows are complete; ids in `del` are keys, also for `meta`. */
@@ -102,7 +105,11 @@ export function applyRecords(records: RecordSet, rows: DeviceRows): RowChanges {
   /** Fields of a record over the row that is there. Fields that never travelled stay. */
   const over = (row: Row | undefined, r: SyncRecord, id = r.id): Row => {
     const out: Row = { ...row, id };
-    for (const [f, x] of Object.entries(v.shown(r))) if (x === null) delete out[f]; else out[f] = x;
+    // What cannot travel, such as a very long text, stays as it is here. The record has an older one.
+    const here = row && fieldsOfRow(r.table, row);
+    const stays = (f: string, x: unknown) => here?.[f] != null && !same(here[f], x) && cleanField(r.table, r.id, f, here[f]) === undefined;
+    const values = Object.fromEntries(Object.entries(v.values(r)).filter(([f, x]) => !stays(f, x)));
+    for (const [f, x] of Object.entries(rowOfFields(r.table, values))) if (x === null) delete out[f]; else out[f] = x;
     return out;
   };
 
