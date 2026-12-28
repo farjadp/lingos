@@ -4,13 +4,16 @@ import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { startServer } from "./server.mjs";
+import { watch } from "./watch.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const { base: B, stop, log } = await startServer(Number(process.env.E2E_PORT ?? 4184));
 
 let failed = 0;
+const seen = watch(() => { console.log(log().slice(-1500)); stop(); });
 const ok = (name, cond) => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
   if (!cond) failed++;
 };
@@ -342,6 +345,17 @@ try {
   ok("its next backup does not call it the app's", (await backupNow()).contentFrom === undefined);
   await put(w, { meta: [{ key: "hidden", value: ["sit-x"] }] });
   await settings();
+  await w.evaluate(() => {
+    const real = IDBObjectStore.prototype.put;
+    window.repair = () => { IDBObjectStore.prototype.put = real; };
+    IDBObjectStore.prototype.put = () => { throw new DOMException("no", "QuotaExceededError"); };
+  });
+  await w.click("text=آوردن دوباره");
+  await w.waitForSelector("text=محتوای آماده برنگشت");
+  d = await rows(w);
+  ok("when hidden items cannot come back, it says so and changes nothing",
+    ["situations", "exercises", "decks", "cards"].every(same) && by(d.meta.map((x) => ({ ...x, id: x.key })), "hidden").value.join() === "sit-x");
+  await w.evaluate(() => window.repair());
   await w.click("text=آوردن دوباره");
   await w.waitForSelector("text=محتوای آماده برگشت");
   d = await rows(w);

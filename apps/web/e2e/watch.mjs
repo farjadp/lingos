@@ -1,8 +1,12 @@
 // Some waits in the browser tools have no time limit of their own. Without this, a stuck step runs until CI is cancelled.
 import { readFileSync } from "node:fs";
 
+/** E2E_STUCK_MS, when it is a number above 0. Anything else would end every run at once. */
+const asked = Number(process.env.E2E_STUCK_MS);
+const LIMIT = Number.isFinite(asked) && asked > 0 ? asked : 120_000;
+
 /** Call the result at every check. When no check comes for `limit` ms, name the one that is stuck and end the run. */
-export function watch(onStuck, limit = Number(process.env.E2E_STUCK_MS ?? 120_000)) {
+export function watch(onStuck, limit = LIMIT) {
   let last = "the start";
   let next = "the first check";
   let timer;

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "./static-host.mjs";
+import { watch } from "./watch.mjs";
 
 const flag = (n) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 const shots = flag("shots");
@@ -16,7 +17,9 @@ if (!existsSync(path.join(OUT, "sw.js"))) throw new Error("Run `npm run build:st
 const tmp = mkdtempSync(path.join(tmpdir(), "lingos-static-"));
 
 let failed = 0;
+const seen = watch(() => rmSync(tmp, { recursive: true, force: true }));
 const ok = (name, cond, more = "") => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}${cond ? "" : ` ${more}`}`);
   if (!cond) failed++;
 };
