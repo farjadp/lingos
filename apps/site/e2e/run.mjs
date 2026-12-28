@@ -46,6 +46,23 @@ const focused = (p) => p.evaluate(() => document.activeElement.id || document.ac
 
 /** No sideways scrolling, and nothing to press that is under 44px high, apart from links inside a sentence. */
 async function layout(state) {
+  // Text at double size, as some people read: every size on the page is doubled, and nothing may be cut off.
+  for (const width of [320, 390]) {
+    const p = await open({ viewport: { width, height: 844 } });
+    await p.goto(B, { waitUntil: "networkidle" });
+    const { over, small } = await p.evaluate(() => {
+      const all = [...document.body.querySelectorAll("*")];
+      const sizes = all.map((e) => parseFloat(getComputedStyle(e).fontSize));
+      all.forEach((e, i) => { e.style.fontSize = `${sizes[i] * 2}px`; });
+      return {
+        over: document.documentElement.scrollWidth - innerWidth,
+        small: [...document.querySelectorAll(".btn")].filter((e) => e.getBoundingClientRect().height < 44 || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent),
+      };
+    });
+    ok(`${state}, ${width}px, double text: no sideways scrolling (${over}px over), and buttons hold their text ${small}`, over <= 0 && !small.length);
+    await shot(p, `${state}-${width}-double`);
+    await p.context().close();
+  }
   for (const width of [320, 390, 820, 1440]) {
     const p = await open({ viewport: { width, height: 844 } });
     await p.goto(B, { waitUntil: "networkidle" });
