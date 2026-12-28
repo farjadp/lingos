@@ -56,7 +56,7 @@ function Recorder({ stopping, onDone, onFail }: { stopping: boolean; onDone: (ur
 }
 
 /** Records, sends the sound to the learner's own server and gives back text. Nothing is sent before the second tap. */
-export function Mic({ lang, color, onText, onState }: { lang: VoiceLang; color: string; onText: (t: string) => void; onState: (s: MicState) => void }) {
+export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; color: string; small?: boolean; onText: (t: string) => void; onState: (s: MicState) => void }) {
   const { connection } = useApp();
   const ai = useAi();
   const [state, setState] = useState<"" | "on" | "stopping" | "busy">("");
@@ -90,15 +90,15 @@ export function Mic({ lang, color, onText, onState }: { lang: VoiceLang; color: 
   const busy = state === "busy" || state === "stopping";
   return (
     <>
-      <Pressable accessibilityRole="button" disabled={busy}
+      <Pressable accessibilityRole="button" disabled={busy} hitSlop={small ? 4 : 0}
         accessibilityLabel={on ? "پایان ضبط" : lang === "fa" ? "با صدا بگو، فارسی" : "با صدا بگو، انگلیسی"}
         onPress={() => on ? say("stopping")
           : connection ? say("on") : fail("برای تبدیل صدا به متن، اول از «تنظیمات و داده» به سرور وصل شو. تا آن وقت میکروفن خود کیبورد کار می‌کند.")}
         style={({ pressed }) => ({
-          width: 48, height: 48, borderRadius: 12, alignItems: "center", justifyContent: "center", opacity: pressed || busy ? 0.6 : 1,
+          width: small ? 36 : 48, height: small ? 36 : 48, borderRadius: small ? 8 : 12, alignItems: "center", justifyContent: "center", opacity: pressed || busy ? 0.6 : 1,
           backgroundColor: on ? "#FC2A00" : "transparent",
         })}>
-        {busy ? <LoaderCircle size={22} color={color} /> : on ? <Square size={18} color="#080808" fill="#080808" /> : <MicIcon size={22} color={color} />}
+        {busy ? <LoaderCircle size={small ? 18 : 22} color={color} /> : on ? <Square size={small ? 14 : 18} color="#080808" fill="#080808" /> : <MicIcon size={small ? 18 : 22} color={color} />}
       </Pressable>
       {(on || state === "stopping") && <Recorder stopping={state === "stopping"} onDone={done} onFail={fail} />}
     </>

@@ -24,4 +24,6 @@ export { default as Italic } from "lucide-react-native/icons/italic";
 export { default as Underline } from "lucide-react-native/icons/underline";
 export { default as Highlighter } from "lucide-react-native/icons/highlighter";
 export { default as ImageIcon } from "lucide-react-native/icons/image";
+export { default as Pin } from "lucide-react-native/icons/pin";
+export { default as RemoveFormatting } from "lucide-react-native/icons/remove-formatting";
 export type { LucideIcon } from "lucide-react-native";

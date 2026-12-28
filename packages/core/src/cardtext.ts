@@ -10,8 +10,8 @@ const MARKS = Object.keys(MARK) as Mark[];
 export interface Run { text: string; marks: Mark[] }
 
 /** A mark opens only before a letter and only if it is closed later, so "2 ** 3" and "____" stay as typed. */
-export function richRuns(text: string): Run[] {
-  const runs: Run[] = [];
+export function markedRuns(text: string): (Run & { sign?: true })[] {
+  const runs: (Run & { sign?: true })[] = [];
   const on = new Set<Mark>();
   let part = "";
   const flush = () => {
@@ -23,12 +23,26 @@ export function richRuns(text: string): Run[] {
     const next = text[i + 2];
     if (m && (on.has(m) || (next && !/\s/.test(next) && next !== text[i] && text.indexOf(MARK[m], i + 3) > 0))) {
       flush();
+      runs.push({ text: MARK[m], marks: [], sign: true });
       if (!on.delete(m)) on.add(m);
       i += 2;
     } else part += text[i++];
   }
   flush();
   return runs;
+}
+/** The same without the signs: what the learner reads. `markedRuns` keeps them for a field that is being typed in. */
+export const richRuns = (text: string): Run[] => markedRuns(text).filter((r) => !r.sign);
+
+/** With nothing selected, a button acts on the word the cursor is in. */
+export function wordAt(text: string, at: number): [number, number] {
+  const edge = /[\s*~_={}.,;:!?،؛؟()«»"]/;
+  let start = at, end = at;
+  while (start > 0 && !edge.test(text[start - 1])) start--;
+  while (end < text.length && !edge.test(text[end])) end++;
+  // Right after a closing sign, the word is the one inside, so a second press takes the mark away.
+  if (start === end && /(\*\*|~~|__|==)$/.test(text.slice(0, at))) return wordAt(text, at - 2);
+  return [start, end];
 }
 
 /** Marks never touch a space at their edges, so what is written here is read back the same. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  cardTags, DEFAULT_CONTENT, draftCards, makeDump, parseBackup, parseTags, planSync, plainText, richRuns, runsToText, unusedMedia, wrapText, type Card,
+  cardTags, DEFAULT_CONTENT, draftCards, makeDump, markedRuns, parseBackup, parseTags, planSync, plainText, richRuns, runsToText, unusedMedia, wordAt, wrapText, type Card,
 } from "./index";
 
 describe("card text", () => {
@@ -14,6 +14,13 @@ describe("card text", () => {
   it("keeps spaces outside the marks", () => {
     const t = runsToText([{ text: "push ", marks: ["b"] }, { text: "it", marks: [] }]);
     expect(t).toBe("**push** it");
+  });
+  it("keeps every letter for a field that is being typed in", () => {
+    for (const t of ["a **b ==c** d==", "**open", "2 ** 3", "a\nb"]) expect(markedRuns(t).map((r) => r.text).join("")).toBe(t);
+  });
+  it("finds the word under the cursor", () => {
+    const at = (t: string, i: number) => t.slice(...wordAt(t, i));
+    expect([at("push it back", 6), at("push it back", 12), at("راه‌حل موقت", 2), at("**push**", 4), at("a  b", 2), at("a **b**", 7)]).toEqual(["it", "back", "راه‌حل", "push", "", "b"]);
   });
   it("wraps a selection and takes the mark away again", () => {
     const on = wrapText("push it back now", 0, 13, ["**", "**"]);

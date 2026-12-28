@@ -1,5 +1,6 @@
 import type { Published } from "./content";
 import { uid } from "./id";
+import { plainText } from "./cardtext";
 import { hasPersian, normalize } from "./text";
 
 /**
@@ -23,6 +24,13 @@ export const myWord = (f: MyWordInput, id = `my-${uid()}`): Word => ({
   id, headword: f.headword.trim(), fa: meanings(f.fa), example: f.example?.trim() ?? "",
   pos: "", definition: "", exampleFa: "", frequency: "common", topic: MY_TOPIC, synonyms: [], related: [],
 });
+
+/** The word behind a card: meaning on the front, English on the back. Marks stay on the card only. */
+export function wordOfCard(c: { front: string; back: string; example?: string }, id?: string): Word | null {
+  const headword = plainText(c.back).replace(/\s+/g, " ").trim();
+  const w = myWord({ headword, fa: plainText(c.front).replace(/\n/g, "،"), example: c.example }, id);
+  return /[a-z]/i.test(headword) && w.fa.length ? w : null;
+}
 
 /** Saved data can come from an old or edited backup file. */
 export const myWords = (saved: unknown): Word[] =>

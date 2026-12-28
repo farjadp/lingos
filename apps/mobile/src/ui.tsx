@@ -1,13 +1,13 @@
-import { fa, isLatin, plainText, richRuns, ROWS, type VoiceLang } from "@lingos/core";
+import { fa, isLatin, markedRuns, plainText, richRuns, ROWS, type Mark, type VoiceLang } from "@lingos/core";
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
-  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
-  type ScrollViewInstance, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
+  Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
+  type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { ChevronDown, Volume2, type LucideIcon } from "./icons";
+import { Check as CheckIcon, ChevronDown, Volume2, type LucideIcon } from "./icons";
 import { speak } from "./lib/device";
 import { Mic, QUIET, type MicState } from "./mic";
 import { Rise } from "./motion";
@@ -50,16 +50,17 @@ export const Mix = ({ children }: { children: string }) => <RNText style={{ font
 /** For text the learner wrote: pick the direction from the letters. */
 export const Any = (p: TProps & { children: string }) => (isLatin(p.children) ? <En {...p} /> : <T {...p} />);
 
+const markStyle = (marks: Mark[], latin: boolean): StyleProp<TextStyle> => [
+  marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, marks.includes("i") && { fontStyle: "italic" },
+  marks.includes("u") && { textDecorationLine: "underline" }, marks.includes("h") && { backgroundColor: "#FFE58A", color: C.ink },
+];
 /** Card text with its bold, italic, underlined and highlighted parts. */
 export function Rich({ children, ...p }: TProps & { children: string }) {
   const latin = isLatin(plainText(children));
   const Base = latin ? En : T;
   return (
     <Base {...p}>{richRuns(children).map((r, i) => (
-      <RNText key={i} style={[
-        r.marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, r.marks.includes("i") && { fontStyle: "italic" },
-        r.marks.includes("u") && { textDecorationLine: "underline" }, r.marks.includes("h") && { backgroundColor: "#FFE58A", color: C.ink },
-      ]}>{r.text}</RNText>
+      <RNText key={i} style={markStyle(r.marks, latin)}>{r.text}</RNText>
     ))}</Base>
   );
 }
@@ -208,6 +209,63 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
   );
 }
 
+/** A side of a card. Bold looks bold while it is typed; the signs around it are pale. */
+export function RichField({ label, value, en, side, tall, ref, ...p }: Omit<TextInputProps, "value"> & { label: string; value: string; en?: boolean; side?: ReactNode; tall?: boolean; ref?: Ref<TextInputInstance> }) {
+  const [focus, setFocus] = useState(false);
+  const latin = en ?? (value !== "" && isLatin(plainText(value)));
+  return (
+    <View style={[s.richField, focus && { backgroundColor: C.white, borderColor: C.ink }]}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 36 }}>
+        <T muted style={[s.label, { flex: 1, marginBottom: 0 }]}>{label}</T>
+        {side}
+      </View>
+      {/* The browser build shows plain text here: its field cannot hold styled parts. */}
+      <TextInput ref={ref} accessibilityLabel={label} multiline scrollEnabled={false} {...(latin ? { autoCorrect: false } : {})} {...p} {...(web ? { value } : {})}
+        onFocus={(e) => { setFocus(true); p.onFocus?.(e); }} onBlur={(e) => { setFocus(false); p.onBlur?.(e); }}
+        style={[latin ? [EN, s.en] : [FA, FIELD_FA, s.text], { color: C.ink, padding: 0, minHeight: tall ? 64 : 36, textAlignVertical: "top" }]}>
+        {web ? undefined : markedRuns(value).map((r, i) => <RNText key={i} style={r.sign ? { color: "#B9B5AC" } : markStyle(r.marks, latin)}>{r.text}</RNText>)}
+      </TextInput>
+    </View>
+  );
+}
+
+/** One line that opens a list to choose from. For choices that are made once and kept. */
+export function Choose<V extends string>({ label, value, options, onChange }: {
+  label: string; value: V; options: { v: V; t: string; note?: string }[]; onChange: (v: V) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const inset = useSafeAreaInsets();
+  const close = () => setOpen(false);
+  const now = options.find((o) => o.v === value)?.t ?? "";
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${now}`} aria-expanded={open} onPress={() => { Keyboard.dismiss(); setOpen(true); }}
+        style={({ pressed }) => [s.choose, pressed && { backgroundColor: C.line }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T muted style={{ fontSize: 12, lineHeight: 18 }}>{label}</T>
+          <RNText numberOfLines={1} style={[FA, s.text, s.bold, { fontSize: 15, lineHeight: 24, color: C.ink }]}>{now}</RNText>
+        </View>
+        <ChevronDown size={18} color={C.muted} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="بستن" onPress={close} style={{ flex: 1, backgroundColor: "rgba(8,8,8,0.5)" }} />
+        <View style={[s.sheet, { paddingBottom: 16 + inset.bottom }]}>
+          <T bold style={{ paddingHorizontal: 16, marginBottom: 4 }}>{label}</T>
+          <ScrollView accessibilityRole="radiogroup">
+            {options.map((o) => (
+              <Pressable key={o.v} accessibilityRole="radio" accessibilityLabel={o.t} accessibilityState={{ checked: o.v === value }} onPress={() => { close(); onChange(o.v); }}
+                style={({ pressed }) => [s.fold, { borderTopWidth: 1, borderTopColor: C.line }, pressed && { backgroundColor: C.paper }]}>
+                <View style={{ flex: 1 }}><T bold={o.v === value}>{o.t}</T>{!!o.note && <T muted small>{o.note}</T>}</View>
+                {o.v === value && <CheckIcon size={20} color={C.ink} />}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
 /** Choose one from a short list. */
 export function Pick<V extends string | number>({ label, value, options, onChange }: {
   label: string; value: V | null; options: { v: V; t: string; disabled?: boolean }[]; onChange: (v: V) => void;
@@ -335,6 +393,9 @@ const s = StyleSheet.create({
   btnText: { fontFamily: "Vazirmatn-Bold", fontSize: 16, lineHeight: 28 },
   input: { minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   chip: { minHeight: 44, justifyContent: "center", borderWidth: 1, borderColor: "#8B877E", borderRadius: 12, paddingHorizontal: 12, backgroundColor: C.white },
+  richField: { borderWidth: 1, borderColor: "#B9B5AC", borderRadius: 12, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
+  choose: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#B9B5AC", borderRadius: 12, backgroundColor: C.white, paddingHorizontal: 12, paddingVertical: 4 },
+  sheet: { direction: "rtl", maxHeight: "70%", backgroundColor: C.white, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 16 },
   fold: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
   badge: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: C.ink, alignItems: "center", justifyContent: "center" },

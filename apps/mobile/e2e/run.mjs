@@ -232,10 +232,20 @@ try {
   // ---------- The learner's own words ----------
   await go("/add-word");
   await box("واژه یا عبارت انگلیسی").fill("workaround");
-  await box("معنی فارسی").fill("راه‌حل موقت");
+  await box("معنی فارسی، با ویرگول جدا کن").fill("راه‌حل موقت");
+  await box("معنی فارسی، با ویرگول جدا کن").evaluate((el) => { el.focus(); el.setSelectionRange(2, 2); });
+  await p.keyboard.press("Shift");
+  await p.waitForTimeout(100);
+  await btn("هایلایت").click();
+  await box("برچسب‌ها (اختیاری)").fill("کار");
+  await shot("add-word");
   await btn("افزودن واژه").click();
   await see("«workaround» اضافه شد");
-  await p.getByText("چند واژه با هم").filter({ visible: true }).first().click();
+  ok("a new word gets its card at once, with marks and tags", (await db()).cards.some((c) => c.front === "==راه‌حل== موقت" && c.back === "workaround" && c.tags[0] === "کار" && c.sourceId.startsWith("my-")));
+  await btn("نوع: واژه").click();
+  await p.waitForTimeout(400);
+  await shot("kinds");
+  await p.getByRole("radio", { name: "چند واژه با هم" }).click();
   await box("هر واژه در یک خط، بعد معنی‌اش").fill("scope: دامنهٔ کار\nfollow up: پیگیری کردن\nnothing");
   await see("خط ۳");
   await shot("add-words");
@@ -337,7 +347,8 @@ try {
   d = await db();
   let hello = d.cards.find((c) => c.back === "**Hello** there");
   ok("a card with a mark, a picture and a tag", hello?.media.length === 1 && hello.media[0].side === "back" && d.media.length === 1 && hello.tags[0] === "سلام و احوال");
-  await p.getByText("جای خالی").filter({ visible: true }).first().click();
+  await btn("نوع: ساده").click();
+  await p.getByRole("radio", { name: "جای خالی" }).click();
   await chosen("جمله", "We need to iron out the details.", "iron out");
   await btn("جای خالی").click();
   await see("We need to […] the details.");

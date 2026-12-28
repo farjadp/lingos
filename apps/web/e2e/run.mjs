@@ -369,20 +369,28 @@ try {
   await p.goto(`${B}/words`);
   await p.fill("#q", "workaround");
   await p.click("text=خودت اضافه‌اش کن");
-  await p.waitForSelector("#headword");
-  ok("the search text is already in the form", (await p.inputValue("#headword")) === "workaround");
-  await p.fill("#fa", "راه‌حل موقت");
+  await p.waitForSelector("#back");
+  ok("the search text is already in the form", (await p.innerText("#back")).trim() === "workaround");
+  await p.click("#front");
+  await p.keyboard.type("راه‌حل موقت");
+  await p.keyboard.press("ControlOrMeta+a");
+  await p.getByRole("button", { name: "پررنگ", exact: true }).click();
+  await p.fill("#tags", "کار");
   await p.click("button:has-text('افزودن واژه')");
   await p.waitForSelector("text=اضافه شد");
   await shot(p, "web-add-word");
-  await p.click("text=چند واژه با هم");
+  ok("a new word gets its card at once, with marks and tags", await p.evaluate(() => new Promise((r) => {
+    const q = indexedDB.open("lingos");
+    q.onsuccess = () => { const c = q.result.transaction("cards").objectStore("cards").getAll(); c.onsuccess = () => { q.result.close(); r(c.result.some((x) => x.front === "**راه‌حل موقت**" && x.back === "workaround" && x.tags[0] === "کار" && x.sourceId.startsWith("my-"))); }; };
+  })));
+  await p.selectOption("#kind", "many");
   await p.fill("#many", "scope: دامنهٔ کار\nfollow up - پیگیری کردن - I will follow up.\nworkaround: تکراری\nnothing");
   await p.waitForSelector("text=خط ۴");
   await shot(p, "web-add-words");
   await p.click("button:has-text('افزودن ۲ واژه')");
   await p.waitForSelector("text=۲ واژه اضافه شد");
   await p.goto(`${B}/words/new?more=1`);
-  ok("own words come first", ["workaround", "scope", "follow up"].includes(await p.innerText("main h1")));
+  ok("own words come first", ["scope", "follow up"].includes(await p.innerText("main h1")));
   await p.goto(`${B}/words`);
   await p.fill("#q", "");
   await p.selectOption("select", "واژه‌های من");
@@ -393,7 +401,7 @@ try {
   const withCard = await count("cards");
   await shot(p, "web-my-word");
   await p.click("text=ویرایش");
-  await p.fill("#fa", "محدودهٔ پروژه");
+  await p.fill("#front", "محدودهٔ پروژه");
   await p.click("text=ذخیرهٔ تغییر");
   await p.locator(".fold", { hasText: "محدودهٔ پروژه" }).waitFor();
   await p.locator(".fold-head", { hasText: "scope" }).click();
@@ -419,6 +427,7 @@ try {
   const tool = (name) => p.getByRole("button", { name, exact: true }).click();
   await p.goto(`${B}/decks`);
   await p.locator("a.btn", { hasText: "کارت تازه" }).first().click();
+  await p.waitForSelector("#front");
   await p.click("#front");
   await p.keyboard.type("یک هفته مهلت بخواه");
   await p.keyboard.press("Enter");
@@ -433,7 +442,7 @@ try {
   await p.keyboard.press("ControlOrMeta+u");
   await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
   await p.fill("#tags", "جلسه، مهلت");
-  await p.click("text=دوطرفه");
+  await p.selectOption("#kind", "both");
   await p.waitForSelector("text=۲ کارت ساخته می‌شود");
   await shot(p, "web-card");
   await p.focus("#back");
@@ -443,7 +452,7 @@ try {
   ok("marks are saved, both directions", made.length === 2 && made.some((c) => c.front === "یک هفته ==مهلت== بخواه\nمحترمانه" && c.back === "Could we **push it back** __a week__?") && made.some((c) => c.back.startsWith("یک هفته")));
   ok("a pinned field and the tags stay", (await p.innerText("#front")).startsWith("یک هفته") && (await p.innerText("#back")).trim() === "" && (await p.inputValue("#tags")) === "جلسه، مهلت");
   await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
-  await p.click("text=جای خالی");
+  await p.selectOption("#kind", "cloze");
   await p.fill("#front", "");
   await p.click("#front");
   await p.keyboard.type("We need to iron out the details by Friday.");
