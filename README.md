@@ -59,13 +59,11 @@ It is a free, personal project. Nothing is sold and there is no hosted service: 
 
 ```mermaid
 flowchart TD
-    save["Save a moment when<br/>you had no words"] --> answer["Answer first, on your own"]
+    save["Save a moment when<br/>you had no words"] --> answer["Answer first,<br/>on your own"]
     answer --> fix["See a sample and<br/>fix one thing"]
-    fix --> card["Keep a useful phrase<br/>as a card"]
-    card --> review["Review it when<br/>it is due"]
     fix --> test["Another day: same skill,<br/>new situation"]
-    test --> score["Give yourself 0, 1 or 2"]
-    score --> save
+    fix --> card["Keep a phrase as a card,<br/>review it when it is due"]
+    test --> score["Give yourself<br/>0, 1 or 2"]
 ```
 
 1. Save a moment from work, or pick a ready-made one.
@@ -141,22 +139,17 @@ Next: [AI, phone, cards and words](docs/guide.md) · [updates, backup and restor
 
 ```mermaid
 flowchart TD
-    subgraph devices["Your devices: answers, cards and chats stay here"]
-        web["Web app"]
-        phone["Phone app"]
-    end
-    subgraph own["Your server: content, settings, AI usage counts"]
-        server["Admin and API"] --- db[("Database")]
-    end
-    ai["AI service you choose<br/>(optional)"]
-    server -->|"published content"| web
-    server -->|"published content<br/>(optional)"| phone
-    web -.->|"only when you press"| server
-    server -.->|"passes it on"| ai
-    phone -.->|"your own key,<br/>only when you press"| ai
+    server["<b>Your server</b><br/>content, settings,<br/>AI usage counts"]
+    web["<b>Web app</b><br/>your answers stay<br/>in the browser"]
+    phone["<b>Phone app</b><br/>your answers stay<br/>on the phone"]
+    ai["<b>AI service you choose</b><br/>optional"]
+    server -->|"content"| web
+    server -->|"content, optional"| phone
+    web -.->|"through your server"| ai
+    phone -.->|"with your own key"| ai
 ```
 
-The server gives published content to the web app and, if you connect it, to the phone app. The phone also works without a server, with the content inside it. Dotted lines are AI requests. From the web they pass through your server. From the phone they go straight to the service with your own key, or through your server if you have no key.
+The server gives published content to the web app and, if you connect it, to the phone app. The phone also works without a server, with the content inside it. Dotted lines are AI requests, sent only after you press a button. From the web they pass through your server. From the phone they go straight to the service with your own key, or through your server if you have no key.
 
 | Folder | What is in it |
 |---|---|
