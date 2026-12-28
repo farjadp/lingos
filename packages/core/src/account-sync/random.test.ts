@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { DEFAULT_CONTENT, type Attempt, type Card, type Chat, type Deck, type ErrorPattern, type Exercise, type Grade, type ReviewEvent, type Situation } from "../index";
-import { mergeRecord, mergeSets, recordsOfBackup, scheduleOf, toSet, type SyncRecord } from "./index";
+import { mergeRecord, mergeSets, recordsOfBackup, scheduleOf, toSet, type Conflict, type SyncRecord } from "./index";
 import { canonical, same } from "./record";
-import { Account, copy, Device, pick, randomFrom, settle, START, type Rand } from "./testing";
+import { Account, copy, Device, Log, newId, pick, randomFrom, settle, START, type Rand } from "./testing";
 import { makeDump } from "../backup";
 
 /** Several devices work offline, sync at random moments, lose answers from the account, and have wrong clocks. */
@@ -118,6 +118,8 @@ function simulate(seed: number) {
   const account = new Account();
   const truth: Truth = { answers: new Map(), reviews: new Map(), deleted: new Set() };
   const devices = ["a", "b", "c"].map((n) => new Device(n));
+  // Nothing breaks here, so whatever is gone was deleted.
+  for (const d of devices) d.meant = "delete";
   // Some start from the same backup file, some from their own data.
   const [first, ...rest] = devices;
   if (rand() > 0.3) first.content();
@@ -206,3 +208,159 @@ it("merges in any order and any grouping, and a second time changes nothing", ()
   }
   expect(differ).toBeGreaterThan(50);
 }, 600000);
+
+/**
+ * Every text the learner writes has its own number. At the end each one is still somewhere, or was
+ * taken away by the learner on a device that showed it, or was reported as lost.
+ */
+function lostTexts(seed: number, o: { log?: boolean; offline?: boolean; clocks?: boolean; partial?: boolean; double?: boolean; rejoin?: boolean }) {
+  const rand = randomFrom(seed);
+  const [account, log] = [new Account(), new Log()];
+  const devices = ["a", "b", "c"].map((n) => new Device(n));
+  const [first] = devices;
+  const told: Conflict[] = [];
+  const hear = (...results: { conflicts: Conflict[] }[]) => results.forEach((r) => told.push(...r.conflicts));
+  let asked = 0;
+  for (const d of devices) {
+    d.meant = "delete";
+    const step = d.step;
+    d.step = (remote = [], add, missing) => {
+      // The same record twice, with an older copy after or before the newer one.
+      const again = o.double ? remote.filter(() => rand() > 0.5) : [];
+      const old = o.double && d.state && remote.length ? older.filter(() => rand() > 0.8) : [];
+      return step.call(d, rand() > 0.5 ? [...old, ...remote, ...again] : [...remote, ...again, ...old], add, missing);
+    };
+  }
+  /** Records as they once were in the account. */
+  const older: SyncRecord[] = [];
+  const sync = (d: Device, end = false) => {
+    if (o.double && rand() > 0.7) older.push(...(o.log ? log.since(0) : account.all()).filter(() => rand() > 0.7).slice(0, 40));
+    const lost = o.partial && !end ? rand : undefined;
+    if (!o.log) return hear(d.sync(account, { lost }));
+    hear(...d.syncLog(log, { lost, race: end || rand() > 0.2 ? undefined : () => hear(...pick(rand, devices.filter((x) => x !== d)).syncLog(log)) }));
+    // Only what every device has read. The server cannot see more than that either.
+    if (rand() > 0.8) log.tidy(log.packages.filter((p) => devices.every((x) => x.seen >= p.seq)).length);
+  };
+
+  const ready = [0, 1].map((i) => `${DEFAULT_CONTENT.deck[0].id}:${DEFAULT_CONTENT.deck[0].cards[i].id}`);
+  first.content();
+  for (let i = 0; i < 3; i++) {
+    first.card("d", `card ${i}`);
+    first.answer(first.situation(`situation ${i}`), `answer ${i}`);
+    first.say(`message ${i}`);
+    first.mistake(`mistake ${i}`, "o");
+  }
+  for (let i = 0; i < 3; i++) for (const d of devices) sync(d, true);
+  for (const d of devices) d.content();
+  if (o.clocks) for (const d of devices) d.now += pick(rand, [0, 400, -400]) * DAY;
+
+  const wrote = new Map<string, string>();
+  const taken = new Set<string>();
+  const texts = (x: unknown) => JSON.stringify(x ?? null).match(/W\d+W/g) ?? [];
+  const w = (kind: string) => {
+    const t = `W${wrote.size}W`;
+    wrote.set(t, kind);
+    return t;
+  };
+  const extra = (d: Device, t: "occurrences" | "exercises", row: object) => void d.list<object>(t).push({ id: newId(), createdAt: d.iso(), ...row });
+  for (let i = 0; i < 40; i++) {
+    const d = pick(rand, devices);
+    d.now += rand() * 3600000;
+    const own = <T extends { sourceType?: string; source?: string }>(t: "cards" | "situations") => pick(rand, d.list<T>(t).filter((x) => x.source !== "sample" && x.sourceType !== "sample"));
+    const [c, s] = [own<Card>("cards"), own<Situation>("situations")];
+    const [chat, mistake, attempt] = [pick(rand, d.list<Chat>("chats")), pick(rand, d.list<ErrorPattern>("errors")), pick(rand, d.list<Attempt>("attempts"))];
+    const e = pick(rand, d.list<Exercise>("exercises").filter((x) => !x.id.includes(":")));
+    const r = pick(rand, ready);
+    const word = pick(rand, (d.meta("myWords") as { id: string; example: string }[] | undefined) ?? []);
+    const rarely = (f: () => void) => () => void (rand() < 0.4 && f());
+    const act = pick(rand, [
+      () => c && d.edit(c.id, { front: w("front") }),
+      () => c && d.edit(c.id, { back: w("back") }),
+      () => c && d.edit(c.id, { tags: [w("tag")] }),
+      () => d.card("d", w("new card")),
+      () => d.row("cards", r) && d.edit(r, { back: w("ready card") }),
+      () => attempt && d.change<Attempt>("attempts", attempt.id, { rewrite: w("rewrite") }),
+      () => e && d.answer(e.id, w("first answer")),
+      () => chat && d.say(w("message"), chat.id),
+      () => chat && d.change<Chat>("chats", chat.id, { coachNote: w("note") }),
+      () => mistake && extra(d, "occurrences", { errorId: mistake.id, original: w("occurrence"), corrected: "c" }),
+      () => mistake && d.change<ErrorPattern>("errors", mistake.id, { reason: w("reason") }),
+      () => {
+        const title = pick(rand, ["same", "name"]);
+        d.mistake(title, "o");
+        d.change<ErrorPattern>("errors", d.list<ErrorPattern>("errors").find((x) => x.title === title)!.id, { reason: w("joined mistake") });
+      },
+      () => d.setMeta("focus", w("setting")),
+      () => void d.word(w("word")),
+      () => word && d.setMeta("myWords", (d.meta("myWords") as { id: string }[]).map((x) => (x.id === word.id ? { ...x, example: w("example") } : x))),
+      () => s && d.change<Situation>("situations", s.id, { text: w("situation") }),
+      () => s && extra(d, "exercises", { situationId: s.id, kind: "transfer", question: w("exercise"), goal: "g", version: 1 }),
+      rarely(() => c && d.removeCard(c.id)),
+      rarely(() => d.removeCard(r)),
+      rarely(() => chat && d.removeChat(chat.id)),
+      rarely(() => s && d.removeSituation(s.id)),
+      rarely(() => mistake && d.removeMistake(mistake.id)),
+      rarely(() => word && d.setMeta("myWords", (d.meta("myWords") as { id: string }[]).filter((x) => x.id !== word.id))),
+      rarely(() => {
+        const deck = pick(rand, d.list<Deck>("decks"));
+        if (deck && rand() < 0.4) d.removeDeck(deck.id);
+      }),
+      rarely(() => d.showHidden()),
+    ]);
+    const before = texts(d.rows);
+    act();
+    const after = new Set(texts(d.rows));
+    for (const t of before) if (!after.has(t)) taken.add(t);
+
+    if (o.offline && rand() > 0.6) hear(d.step());
+    if (rand() > 0.75) sync(d);
+    if (o.rejoin && rand() > 0.95) {
+      // Signed out. The rows stay, and what was not sent yet is written again.
+      d.state = null;
+      d.seen = 0;
+      d.name += "x";
+    }
+  }
+  for (const d of devices) {
+    // How often an ordinary learner would be asked.
+    const [was, state] = [d.meant, d.state];
+    d.meant = undefined;
+    const r = state && Device.prototype.step.call(Object.assign(Object.create(Device.prototype), d, { rows: copy(d.rows), state: copy(state) }), [], undefined, undefined);
+    if (r?.confirm) asked++;
+    d.meant = was;
+  }
+  for (let i = 0; i < 5; i++) for (const d of devices) sync(d, true);
+  const [heard, here] = [new Set(texts(told)), new Set(devices.flatMap((d) => texts(d.rows)))];
+  const lost = [...wrote].filter(([t]) => !taken.has(t) && !heard.has(t) && !here.has(t)).map(([t, kind]) => `seed ${seed}: ${t} ${kind}`);
+  const views = devices.map((d) => canonical({ ...view(d), settings: d.meta("focus") ?? null }));
+  return { lost, asked, wrote: wrote.size, told: told.length, same: views.every((v) => v === views[0]), pending: devices.flatMap((d) => d.state!.pending).length };
+}
+
+it.each([
+  ["at once", {}],
+  ["with wrong clocks", { clocks: true }],
+  ["saved offline first", { offline: true }],
+  ["saved offline, sent in part, and read twice", { offline: true, partial: true, double: true, clocks: true }],
+  ["with a log of packages", { log: true, offline: true, clocks: true }],
+  ["with a log, lost packages and records read twice", { log: true, offline: true, partial: true, double: true, clocks: true }],
+  ["with devices that sign out and in", { offline: true, rejoin: true, partial: true }],
+] as const)("tells about every text that is lost, %s", (name, o) => {
+  let [wrote, told, asked] = [0, 0, 0];
+  const lost: string[] = [];
+  for (let seed = 1; seed <= RUNS; seed++) {
+    const r = lostTexts(seed, o);
+    wrote += r.wrote;
+    told += r.told;
+    asked += r.asked;
+    lost.push(...r.lost);
+    expect([r.same, r.pending], `seed ${seed}`).toEqual([true, 0]);
+  }
+  report(`${name}: ${RUNS} histories, ${wrote} texts, ${told} reported, ${lost.length} lost silently, asked ${asked} times`);
+  expect(lost.slice(0, 20), `${lost.length} lost`).toEqual([]);
+  // The search is worth nothing when it never finds a loss to report.
+  expect(told).toBeGreaterThan(RUNS / 10);
+}, 1200000);
+
+function report(line: string) {
+  if (RUNS > 60) console.warn(line);
+}
