@@ -15,10 +15,11 @@ export const metadata: Metadata = {
   robots: config.indexable ? undefined : { index: false },
   // A shared link needs a full address for its picture, so these wait for the domain.
   ...(config.siteUrl && {
+    // Full addresses below, because the site may live under a path.
     metadataBase: new URL(config.siteUrl),
     openGraph: {
       title, description, siteName: "LingOS", locale: "fa_IR", type: "website",
-      images: [{ url: "/og.png", width: 1200, height: 630, alt: "جلسه تمام شد. جمله تازه یادت آمد." }],
+      images: [{ url: `${config.siteUrl}/og.png`, width: 1200, height: 630, alt: "جلسه تمام شد. جمله تازه یادت آمد." }],
     },
     twitter: { card: "summary_large_image" },
   }),

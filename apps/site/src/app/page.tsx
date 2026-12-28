@@ -5,10 +5,10 @@ import Image from "next/image";
 import En from "@/components/En";
 import TryExercise from "@/components/TryExercise";
 import TryLink from "@/components/TryLink";
-import { config } from "@/lib/config";
+import { config, REPOSITORY } from "@/lib/config";
 import today from "./today.webp";
 
-export const metadata: Metadata = config.siteUrl ? { alternates: { canonical: "/" } } : {};
+export const metadata: Metadata = config.siteUrl ? { alternates: { canonical: `${config.siteUrl}/` } } : {};
 
 /** The page shows the app's own content, so the two never say different things. A missing part stops the build. */
 function must<T>(value: T | undefined, name: string): T {
@@ -27,7 +27,10 @@ const feasible = byId(DEFAULT_CONTENT.word, "w-feasible");
 const difference = (from: typeof viable, to: typeof viable) =>
   must(from.synonyms.find((s) => s.word === to.headword)?.difference, `${from.id} and ${to.id}`);
 
-const { webAppUrl } = config;
+const { ashavidUrl, basePath, webAppUrl } = config;
+
+/** The maker's other work. A link only when its address is configured. */
+const AshaVid = () => ashavidUrl ? <a href={ashavidUrl}><En>AshaVid</En></a> : <En>AshaVid</En>;
 
 /** The one main action: open the app when there is one, otherwise try the exercise. */
 function Primary() {
@@ -41,13 +44,13 @@ export default function Home() {
     <>
       {config.indexable && (
         <script type="application/ld+json" dangerouslySetInnerHTML={{
-          __html: JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "LingOS", url: config.siteUrl, inLanguage: "fa" }),
+          __html: JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "LingOS", url: `${config.siteUrl}/`, inLanguage: "fa" }),
         }} />
       )}
       <a className="skip" href="#main">رفتن به متن</a>
       <header className="wrap top">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logo.svg" alt="LingOS" width={132} height={32} />
+        <img src={`${basePath}/logo.svg`} alt="LingOS" width={132} height={32} />
         <nav aria-label="بخش‌های صفحه">
           <a href="#how">روش کار</a>
           <a href="#ai">هوش مصنوعی</a>
@@ -62,6 +65,7 @@ export default function Home() {
           <div>
             <p><En>LingOS</En> تمرین انگلیسی برای فارسی‌زبان‌هاست. از لحظه‌های کار خودت شروع می‌کند و اول از خودت جواب می‌خواهد.</p>
             <Primary />
+            {!webAppUrl && <p className="fine">هنوز منتشر نشده، ولی تمرین همین صفحه کار می‌کند.</p>}
           </div>
         </section>
 
@@ -164,20 +168,20 @@ export default function Home() {
                 <p className="fine">در اپ موبایل برای این بخش کلید خودت از <En>OpenAI</En>، <En>Google (Gemini)</En> یا <En>Anthropic (Claude)</En> لازم است و همان شرکت هزینه را از حسابت می‌گیرد. هوش مصنوعی اشتباه هم می‌کند.</p>
               </div>
             </div>
-            <p className="measure">متن، صدا یا عکس فقط وقتی به هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی. جزئیات در <a href="/privacy/">حریم خصوصی</a> است.</p>
+            <p className="measure">متن، صدا یا عکس فقط وقتی به هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی. جزئیات در <a href={`${basePath}/privacy/`}>حریم خصوصی</a> است.</p>
           </div>
         </section>
 
         <section className="wrap where" id="where">
           <div>
             <h2>{webAppUrl ? "در مرورگر بازش کن." : "هنوز منتشر نشده."}</h2>
-            <p>{webAppUrl ? "چیزی نصب نمی‌کنی." : "فعلاً می‌توانی تمرین بالای همین صفحه را امتحان کنی."}</p>
+            <p>{webAppUrl ? "چیزی نصب نمی‌کنی." : <>فعلاً تمرین بالای همین صفحه را امتحان کن یا <a href="#setup">خودت راهش بینداز</a>.</>}</p>
             {webAppUrl ? <a className="btn" href={webAppUrl}>باز کردن نسخهٔ وب</a> : <TryLink className="btn">امتحان کن</TryLink>}
           </div>
           <dl>
             <div>
               <dt>وب</dt>
-              <dd>{webAppUrl ? "آماده است. با مرورگر گوشی یا کامپیوتر." : "ساخته شده، ولی هنوز در دسترس همه نیست."}</dd>
+              <dd>{webAppUrl ? "آماده است. با مرورگر گوشی یا کامپیوتر." : "ساخته شده، ولی هنوز نشانی عمومی ندارد."}</dd>
             </div>
             <div>
               <dt>آیفون و اندروید</dt>
@@ -185,23 +189,39 @@ export default function Home() {
             </div>
           </dl>
         </section>
+
+        <section className="project">
+          <div className="wrap">
+            <h2>یک پروژهٔ شخصی و رایگان است.</h2>
+            <div className="duo">
+              <p><En>LingOS</En> سرویس یک شرکت نیست و چیزی نمی‌فروشد. سازنده‌اش همان سازندهٔ <AshaVid /> است.</p>
+              <div id="setup">
+                <h3>خودت راهش بینداز</h3>
+                <p>کد <En>LingOS</En> در گیت‌هاب است. نسخهٔ وب و پنل ادمین با <En>Docker</En> یا <En>Node.js</En> روی کامپیوتر خودت اجرا می‌شوند. باید کمی با خط فرمان آشنا باشی. راهنما به انگلیسی است.</p>
+                <p>هوش مصنوعی اختیاری است و کلید خودت را می‌خواهد.</p>
+                <p>همه می‌توانند کد را به کار ببرند و تغییر دهند، به شرط اینکه نام سازنده و متن <a href={`${REPOSITORY}/blob/main/LICENSE`}>مجوز <En>MIT</En></a> کنارش بماند.</p>
+                <a className="btn line" href={`${REPOSITORY}#readme`}>راهنمای نصب در گیت‌هاب</a>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer>
         <div className="wrap duo">
           <div>
             <nav aria-label="پیوندهای پایین صفحه">
-              <a href="/privacy/">حریم خصوصی</a>
-              <a href="/support/">پشتیبانی و تماس</a>
+              <a href={`${basePath}/privacy/`}>حریم خصوصی</a>
+              <a href={`${basePath}/support/`}>پشتیبانی و تماس</a>
             </nav>
             <p className="muted">موقعیت‌ها و آدم‌های این صفحه ساختگی‌اند.</p>
           </div>
           <div dir="ltr" lang="en" className="en">
             <nav aria-label="English pages">
-              <a href="/privacy/en/">Privacy</a>
-              <a href="/support/en/">Support</a>
+              <a href={`${basePath}/privacy/en/`}>Privacy</a>
+              <a href={`${basePath}/support/en/`}>Support</a>
             </nav>
-            <p className="muted">LingOS is English practice for Persian speakers. The interface is in Persian.</p>
+            <p className="muted">LingOS is a free, personal project: English practice for Persian speakers. The interface is in Persian.</p>
           </div>
         </div>
       </footer>

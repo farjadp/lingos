@@ -1,5 +1,5 @@
 // Shows the saved site (apps/site/out) the way a static host does. For previews and tests on this computer only.
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -12,10 +12,19 @@ const TYPES = {
 };
 const kind = (file) => statSync(file, { throwIfNoEntry: false });
 
-export function serve(port) {
+/** Where the built site expects to live: its full address, or null, and the path of that address. The home page knows. */
+export function builtFor() {
+  const site = readFileSync(path.join(out, "index.html"), "utf8").match(/<link rel="canonical" href="(https:[^"]+?)\/?"/)?.[1] ?? null;
+  return { site, base: site ? new URL(site).pathname.replace(/\/$/, "") : "" };
+}
+
+/** Under a path, everything outside it is missing, as on GitHub. */
+export function serve(port, base = "") {
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
-    let file = path.join(out, path.normalize(decodeURIComponent(url.pathname)));
+    if (base && url.pathname === base) return res.writeHead(308, { Location: `${base}/` }).end();
+    if (!url.pathname.startsWith(`${base}/`)) return res.writeHead(404).end("This address is outside the site.");
+    let file = path.join(out, path.normalize(decodeURIComponent(url.pathname.slice(base.length))));
     if (kind(file)?.isDirectory()) {
       if (!url.pathname.endsWith("/")) return res.writeHead(308, { Location: `${url.pathname}/` }).end();
       file = path.join(file, "index.html");
@@ -34,6 +43,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     process.exit(1);
   }
   const port = Number(process.env.PORT ?? 4190);
-  await serve(port);
-  console.log(`http://localhost:${port}`);
+  const { base } = builtFor();
+  await serve(port, base);
+  console.log(`http://localhost:${port}${base}/`);
 }

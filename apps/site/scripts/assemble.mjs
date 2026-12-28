@@ -2,6 +2,7 @@
 // Their text lives in apps/web and is saved by `npm run pages`. Nothing is copied by hand and nothing is published.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { builtFor } from "./serve.mjs";
 
 const out = path.join(import.meta.dirname, "../out");
 const pages = path.join(import.meta.dirname, "../../web/out");
@@ -18,7 +19,7 @@ if (!existsSync(path.join(pages, "privacy/index.html"))) fail("Save the public p
 
 // The built home page decides, so these pages always follow the settings the site was built with.
 const home = readFileSync(path.join(out, "index.html"), "utf8");
-const site = home.match(/<link rel="canonical" href="(https:\/\/[^"/]+)\/?"/)?.[1];
+const { site, base } = builtFor();
 const hidden = /<meta name="robots" content="[^"]*noindex/.test(home);
 
 for (const file of files(pages)) {
@@ -53,10 +54,15 @@ for (const file of files(pages)) {
 const broken = [];
 for (const file of files(out).filter((f) => f.endsWith(".html"))) {
   const html = readFileSync(path.join(out, file), "utf8");
-  for (const [, link] of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
-    const url = new URL(link, `http://site/${file}`);
+  // A preconnect hint names a host, not a page.
+  for (const [, link] of html.replace(/<link rel="preconnect"[^>]*>/g, "").matchAll(/\s(?:href|src)="([^"]*)"/g)) {
+    const url = new URL(link, `http://site${base}/${file}`);
     if (url.host !== "site") continue;
-    const target = path.join(out, decodeURIComponent(url.pathname), url.pathname.endsWith("/") ? "index.html" : "");
+    if (!url.pathname.startsWith(`${base}/`)) {
+      broken.push(`${file}: ${link}`);
+      continue;
+    }
+    const target = path.join(out, decodeURIComponent(url.pathname.slice(base.length)), url.pathname.endsWith("/") ? "index.html" : "");
     if (!existsSync(target)) broken.push(`${file}: ${link}`);
     else if (url.hash && target === path.join(out, file) && !html.includes(`id="${url.hash.slice(1)}"`)) broken.push(`${file}: ${link}`);
   }

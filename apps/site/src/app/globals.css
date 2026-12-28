@@ -219,6 +219,11 @@ h3 {
   font-size: 20px;
 }
 
+.hero .fine {
+  margin-block: 12px 0;
+  font-size: 16px;
+}
+
 /* The exercise */
 .try {
   padding-block: clamp(32px, 4vw, 56px) clamp(48px, 6vw, 88px);
@@ -481,6 +486,20 @@ h3 {
 }
 .where .btn {
   margin-block-start: 24px;
+}
+
+.project {
+  padding-block: clamp(64px, 8vw, 112px);
+  background: var(--white);
+}
+.project .duo {
+  margin-block-start: 24px;
+}
+.project .btn {
+  margin-block-start: 24px;
+}
+.project p + p {
+  margin-block-start: 16px;
 }
 
 footer {

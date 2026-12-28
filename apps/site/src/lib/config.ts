@@ -1,14 +1,20 @@
-/** Everything that changes between a preview, the first launch and the release. Read once, when the site is built. */
+/** Everything that changes between a preview, a published site and the release. Read once, when the site is built. */
 export interface SiteConfig {
-  /** Public address with no slash at the end, or null while there is no domain. */
+  /** Public address with no slash at the end, or null while there is none. It may have a path. */
   siteUrl: string | null;
+  /** The path of that address, such as "/lingos". Empty at the root of a domain. */
+  basePath: string;
   /** Address of the web app, or null before the release. */
   webAppUrl: string | null;
-  /** Search engines are asked to stay away until there is a domain and a contact address. */
+  /** The maker's venture. Without an address its name is plain text. */
+  ashavidUrl: string | null;
+  /** Search engines are asked to stay away until this is asked for, and there is an address and a contact. */
   indexable: boolean;
 }
 
 type Env = Record<string, string | undefined>;
+
+export const REPOSITORY = "https://github.com/farjadp/lingos";
 
 function httpsUrl(env: Env, name: string): URL | null {
   const value = env[name]?.trim();
@@ -20,11 +26,16 @@ function httpsUrl(env: Env, name: string): URL | null {
 
 export function readConfig(env: Env): SiteConfig {
   const site = httpsUrl(env, "SITE_URL");
-  if (site && site.href !== `${site.origin}/`) throw new Error("SITE_URL must be a domain with no path.");
+  if (site?.search || site?.hash) throw new Error("SITE_URL must be an address with no ? or #.");
+  const listed = env.SITE_LISTED?.trim() || "false";
+  if (listed !== "true" && listed !== "false") throw new Error("SITE_LISTED must be true or false.");
+  const basePath = site?.pathname.replace(/\/+$/, "") ?? "";
   return {
-    siteUrl: site?.origin ?? null,
+    siteUrl: site && site.origin + basePath,
+    basePath,
     webAppUrl: httpsUrl(env, "LINGOS_WEB_APP_URL")?.href ?? null,
-    indexable: Boolean(site && env.LINGOS_CONTACT_EMAIL?.trim()),
+    ashavidUrl: httpsUrl(env, "ASHAVID_URL")?.href ?? null,
+    indexable: Boolean(listed === "true" && site && env.LINGOS_CONTACT_EMAIL?.trim()),
   };
 }
 
