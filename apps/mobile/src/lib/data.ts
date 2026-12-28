@@ -1,6 +1,6 @@
 import {
-  dayKey, DEFAULT_CONTENT, makeDump, myWords, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
-  type Attempt, type Card, type ContentBundle, type Dump, type Grade, type Media, type Word,
+  dayKey, makeDump, myWords, newFsrsState, nowIso, offlineContent, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
+  type Attempt, type Card, type ContentBundle, type ContentFrom, type Dump, type Grade, type Media, type Word,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
 
@@ -11,7 +11,7 @@ const hiddenIds = (tx: Pick<Tx, "get">) => (tx.get("meta", "hidden")?.value as s
 const hide = (tx: Tx, ...ids: string[]) =>
   tx.put("meta", { key: "hidden", value: [...new Set([...hiddenIds(tx), ...ids])] });
 
-export const applyContent = (s: Store, content: ContentBundle) =>
+export const applyContent = (s: Store, content: ContentBundle, from: ContentFrom) =>
   s.mutate((tx) => {
     const plan = planSync(content, {
       situations: tx.all("situations"),
@@ -29,12 +29,23 @@ export const applyContent = (s: Store, content: ContentBundle) =>
     tx.del("exercises", ...plan.removeExercises);
     tx.del("cards", ...plan.removeCards);
     tx.del("decks", ...plan.removeDecks);
-    tx.put("cache", { key: "content", value: content });
+    tx.put("cache", { key: "content", value: content, from });
   });
+
+/** `own`: the content inside this version of the app. Runs at every start, before the first screen. */
+export async function startContent(s: Store, own?: ContentBundle) {
+  const kept = s.get("cache", "content");
+  const { value, from, isNew } = offlineContent(kept, own);
+  if (!isNew) return;
+  const saved = applyContent(s, value, from);
+  // An update that cannot be saved must not stop the app: the older copy still works, and the next start tries again.
+  await (kept ? saved.catch(() => {}) : saved);
+}
 
 export async function showHiddenAgain(s: Store) {
   await s.mutate((tx) => tx.del("meta", "hidden"));
-  await applyContent(s, s.get("cache", "content")?.value ?? DEFAULT_CONTENT);
+  const { value, from } = offlineContent(s.get("cache", "content"));
+  await applyContent(s, value, from);
 }
 
 /** `due` is the date the learner saw. A second tap finds a new date and is ignored. */
