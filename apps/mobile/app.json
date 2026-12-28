@@ -25,8 +25,8 @@
       ["expo-localization", { "supportsRTL": true, "forcesRTL": true }],
       ["expo-splash-screen", { "backgroundColor": "#F6F5F2", "image": "./assets/symbol.png", "imageWidth": 160 }],
       ["expo-image-picker", {
-        "cameraPermission": "برای یاد گرفتن اسم چیزها از دوربین عکس می‌گیری. عکس ذخیره نمی‌شود.",
-        "photosPermission": "برای انتخاب یک عکس و یاد گرفتن کلمه‌هایش.",
+        "cameraPermission": "برای یاد گرفتن اسم چیزها یا گذاشتن تصویر روی کارت عکس می‌گیری. عکس کارت فقط روی همین گوشی می‌ماند.",
+        "photosPermission": "برای انتخاب یک عکس، تا کلمه‌هایش را یاد بگیری یا روی کارت بگذاری.",
         "microphonePermission": "به جای نوشتن حرف می‌زنی یا برای کارت صدا ضبط می‌کنی. فقط صدایی که باید متن شود فرستاده می‌شود."
       }],
       ["expo-audio", {
