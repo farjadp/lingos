@@ -8,10 +8,11 @@ const file = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".env
 
 function ask(label) {
   return new Promise((resolve) => {
-    process.stdout.write(label);
     const stdin = process.stdin;
     let value = "";
+    // Stop showing typed letters before asking.
     stdin.setRawMode?.(true);
+    process.stdout.write(label);
     stdin.setEncoding("utf8");
     stdin.resume();
     const onData = (chunk) => {
