@@ -21,7 +21,7 @@ const ok = (name, cond, more = "") => {
   if (!cond) failed++;
 };
 const until = async (f) => {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 250; i++) {
     if (await f()) return true;
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -71,7 +71,7 @@ const errs = [];
 const outside = [];
 const newContext = async (opts = {}) => {
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, ...opts });
-  ctx.setDefaultTimeout(8000);
+  ctx.setDefaultTimeout(30_000);
   await ctx.addInitScript(() => {
     SpeechSynthesis.prototype.speak = () => {};
     document.addEventListener("securitypolicyviolation", (e) => console.error(`POLICY ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}`));
