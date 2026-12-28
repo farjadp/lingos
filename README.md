@@ -59,11 +59,11 @@ It is a free, personal project. Nothing is sold and there is no hosted service: 
 
 ```mermaid
 flowchart TD
-    save["Save a moment when<br/>you had no words"] --> answer["Answer first,<br/>on your own"]
-    answer --> fix["See a sample and<br/>fix one thing"]
-    fix --> test["Another day: same skill,<br/>new situation"]
-    fix --> card["Keep a phrase as a card,<br/>review it when it is due"]
-    test --> score["Give yourself<br/>0, 1 or 2"]
+    save["Save a moment when you had no words"] --> answer["Answer first, on your own"]
+    answer --> fix["See a sample and fix one thing"]
+    fix --> test["Another day: same skill, new situation"]
+    fix --> card["Keep a phrase as a card, review it when it is due"]
+    test --> score["Give yourself 0, 1 or 2"]
 ```
 
 1. Save a moment from work, or pick a ready-made one.
@@ -139,9 +139,9 @@ Next: [AI, phone, cards and words](docs/guide.md) · [updates, backup and restor
 
 ```mermaid
 flowchart TD
-    server["<b>Your server</b><br/>content, settings,<br/>AI usage counts"]
-    web["<b>Web app</b><br/>your answers stay<br/>in the browser"]
-    phone["<b>Phone app</b><br/>your answers stay<br/>on the phone"]
+    server["<b>Your server</b><br/>content, settings, AI usage counts"]
+    web["<b>Web app</b><br/>your answers stay in the browser"]
+    phone["<b>Phone app</b><br/>your answers stay on the phone"]
     ai["<b>AI service you choose</b><br/>optional"]
     server -->|"content"| web
     server -->|"content, optional"| phone
