@@ -258,6 +258,33 @@ a:focus-visible {
   outline-offset: 2px;
 }
 
+/* One question before something that cannot be undone */
+.ask {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ink);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ask::backdrop {
+  background: rgb(8 8 8 / 0.5);
+}
+.ask-in {
+  padding: 24px;
+}
+.ask .btn.danger {
+  border-color: var(--voice-dark);
+}
+.ask .btn.danger:hover:enabled {
+  background: var(--voice-dark);
+  color: var(--white);
+}
+
 /* Forms */
 input[type="text"],
 input[type="search"],

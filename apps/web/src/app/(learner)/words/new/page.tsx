@@ -1,8 +1,7 @@
 "use client";
 
 import { allWords, fa, newWords, wordCard, wordStates, type Published } from "@lingos/core";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { Link, useSearchParams } from "@/lib/nav";
 import { Suspense, useEffect, useRef, useState } from "react";
 import En from "@/components/En";
 import NextStep from "@/components/NextStep";

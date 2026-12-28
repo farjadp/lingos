@@ -3,11 +3,13 @@
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup } from "@lingos/core";
+import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, nowIso, parseBackup, type Dump } from "@lingos/core";
 import AccessKey from "@/components/AccessKey";
+import { ask } from "@/lib/ask";
 import { exportAll, restoreAll, wipeAll } from "@/lib/backup";
 import { showHiddenAgain } from "@/lib/content";
 import { getPerDay, setPerDay } from "@/lib/plan";
+import { saveJson } from "@/lib/save-file";
 
 export default function Settings() {
   const counts = useLiveQuery(async () => ({
@@ -26,42 +28,67 @@ export default function Settings() {
 
   if (!counts) return null;
 
+  /** «آخرین پشتیبان» changes only when the file is really there: the browser says so, or the learner has seen it. */
   async function doExport() {
-    const dump = await exportAll();
-    const blob = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `lingos-backup-${dump.exportedAt.slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    await db.meta.put({ key: "lastExport", value: dump.exportedAt });
-    setMsg("فایل پشتیبان ساخته شد. آن را جایی بیرون از این مرورگر نگه دار.");
+    setMsg("");
+    const name = `lingos-backup-${nowIso().slice(0, 10)}.json`;
+    let at = "";
+    try {
+      const saved = await saveJson(name, async () => {
+        const dump = await exportAll();
+        at = dump.exportedAt;
+        return JSON.stringify(dump, null, 2);
+      });
+      if (saved === "cancelled") return setMsg("پشتیبان گرفته نشد.");
+      const seen = saved === "saved" || (await ask({
+        title: "فایل پشتیبان را دیدی؟", yes: "بله، آنجاست",
+        text: `این مرورگر نمی‌گوید فایل ذخیره شد یا نه. در پوشهٔ دانلودها دنبال ${name} بگرد.`,
+      }));
+      if (!seen) return setMsg("این بار به عنوان پشتیبان ثبت نشد. اگر فایل را پیدا نکردی، دوباره بگیر.");
+      await db.meta.put({ key: "lastExport", value: at });
+      setMsg("پشتیبان ذخیره شد. آن را جایی بیرون از این مرورگر نگه دار.");
+    } catch {
+      setMsg("پشتیبان ذخیره نشد. جای دیگری را انتخاب کن یا دوباره امتحان کن.");
+    }
   }
 
   async function doImport(f: File) {
+    setMsg("");
     try {
-      const dump = parseBackup(await f.text());
+      let dump: Dump;
+      try {
+        dump = parseBackup(await f.text());
+      } catch (e) {
+        return setMsg(e instanceof Error ? e.message : "این فایل خوانده نشد.");
+      }
       const c = countRows(dump);
-      const ok = confirm(
-        `این فایل ${fa(c.cards)} کارت، ${fa(c.reviews)} مرور، ${fa(c.situations)} موقعیت و ${fa(c.attempts)} پاسخ دارد. همهٔ دادهٔ فعلی این مرورگر با آن جایگزین می‌شود. ادامه بدهم؟`,
-      );
-      if (!ok) return;
+      const yes = await ask({
+        title: "دادهٔ فعلی با این فایل جایگزین شود؟", yes: "جایگزین کن", danger: true,
+        text: `این فایل ${fa(c.cards)} کارت، ${fa(c.reviews)} مرور، ${fa(c.situations)} موقعیت و ${fa(c.attempts)} پاسخ دارد. همهٔ دادهٔ فعلی این مرورگر پاک می‌شود و این‌ها جایش می‌آیند.`,
+      });
+      if (!yes) return;
       await restoreAll(dump);
       setMsg("بازیابی انجام شد.");
-    } catch (e) {
-      setMsg(e instanceof Error ? e.message : "بازیابی انجام نشد. دادهٔ فعلی تغییر نکرد.");
+    } catch {
+      setMsg("بازیابی انجام نشد. دادهٔ فعلی تغییر نکرد.");
     } finally {
       if (file.current) file.current.value = "";
     }
   }
 
   async function doWipe() {
-    const ok = confirm(
-      `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ از این مرورگر پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند. پاک شود؟`,
-    );
-    if (!ok) return;
-    await wipeAll();
-    setMsg("همه چیز از این مرورگر پاک شد.");
+    setMsg("");
+    const yes = await ask({
+      title: "همه چیز از این مرورگر پاک شود؟", yes: "پاک کن", danger: true,
+      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
+    });
+    if (!yes) return;
+    try {
+      await wipeAll();
+      setMsg("همه چیز از این مرورگر پاک شد.");
+    } catch {
+      setMsg("پاک نشد. دوباره امتحان کن.");
+    }
   }
 
   return (

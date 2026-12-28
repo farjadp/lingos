@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import { STEP_FA } from "@lingos/core";
 import { useToday } from "@/lib/plan";
 

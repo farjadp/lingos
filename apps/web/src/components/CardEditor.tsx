@@ -8,14 +8,14 @@ import { useLiveQuery } from "dexie-react-hooks";
 import {
   Baseline, Bold, CircleDot, FileAudio, Highlighter, Image as ImageIcon, Italic, List, ListOrdered, LoaderCircle, Mic, Pin, RemoveFormatting, Square, Subscript, Superscript, Underline, X,
 } from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Link, useRouter, useSearchParams } from "@/lib/nav";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { Rich } from "@/components/CardText";
 import En from "@/components/En";
 import { useKept } from "@/components/List";
 import RichInput from "@/components/RichInput";
 import VoiceInput from "@/components/VoiceInput";
+import { VOICE_GOES } from "@/lib/ai";
 import { changeCard, ensureDeck, saveCards } from "@/lib/cards";
 import { useContent } from "@/lib/content";
 import { db } from "@/lib/db";
@@ -307,7 +307,7 @@ function Editor({ card, mine, pictures: had, decks, deck, forWord, start }: Star
         {recorder.on && <p className="small muted" role="status">صدا ضبط می‌شود و فقط روی همین دستگاه می‌ماند.</p>}
         {recorder.error && <p className="error" role="alert">{recorder.error}</p>}
         <input ref={file} type="file" accept="image/*" hidden aria-label="تصویر کارت" onChange={(e) => { addPicture(e.target.files?.[0]); e.target.value = ""; }} />
-        {voice.state !== "" && <p className="small muted" role="status">{voice.state === "busy" ? "در حال نوشتن حرف تو…" : voice.live ? "می‌شنوم. سرویس خود مرورگر صدا را متن می‌کند." : "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند."}</p>}
+        {voice.state !== "" && <p className="small muted" role="status">{voice.state === "busy" ? "در حال نوشتن حرف تو…" : voice.live ? "می‌شنوم. سرویس خود مرورگر صدا را متن می‌کند." : VOICE_GOES.after}</p>}
         {voice.error && <p className="error" role="alert">{voice.error}</p>}
 
         {isWord ? field("back", "واژه یا عبارت انگلیسی") : field("front", cloze ? "جمله" : "روی کارت")}

@@ -2,10 +2,11 @@
 
 import { fa, matches, PRACTICE_STATE_FA, PRACTICE_STATES, practiceQueue, practiceRows, ROWS, type PracticeRow, type PracticeState } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import { useDeferredValue, useState } from "react";
 import En from "@/components/En";
 import { Chips, Fold, More, Search, useKept } from "@/components/List";
+import { ask } from "@/lib/ask";
 import { hide } from "@/lib/content";
 import { db } from "@/lib/db";
 
@@ -16,7 +17,11 @@ function Detail({ r }: { r: PracticeRow }) {
     const id = r.situation.id;
     const ex = await db.exercises.where("situationId").equals(id).count();
     const at = await db.attempts.where("situationId").equals(id).count();
-    if (!confirm(`این موقعیت با ${fa(ex)} تمرین و ${fa(at)} پاسخ ثبت‌شده حذف می‌شود. فایل‌های پشتیبان قبلی تغییر نمی‌کنند. حذف شود؟`)) return;
+    const yes = await ask({
+      title: "این موقعیت حذف شود؟", yes: "حذف کن", danger: true,
+      text: `${fa(ex)} تمرین و ${fa(at)} پاسخ ثبت‌شده هم حذف می‌شود. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
+    });
+    if (!yes) return;
     await db.transaction("rw", db.situations, db.exercises, db.attempts, db.meta, async () => {
       await hide(id);
       await db.attempts.where("situationId").equals(id).delete();
