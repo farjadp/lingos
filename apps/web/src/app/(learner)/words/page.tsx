@@ -6,12 +6,13 @@ import {
 } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Plus } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import { useDeferredValue, useMemo, useState } from "react";
 import En from "@/components/En";
 import { Chips, Fold, More, Search, useKept } from "@/components/List";
 import SpeakButton from "@/components/SpeakButton";
 import WordTabs from "@/components/WordTabs";
+import { ask } from "@/lib/ask";
 import { saveToDeck } from "@/lib/cards";
 import { useContent } from "@/lib/content";
 import { db } from "@/lib/db";
@@ -83,8 +84,9 @@ function Detail({ w, state, open }: { w: Published<"word">; state: WordState; op
       {isMine(w) && (
         <div className="row">
           <Link className="btn quiet" href={`/words/add?id=${w.id}`}>ویرایش</Link>
-          <button className="btn quiet danger" onClick={() => {
-            if (confirm(`«${w.headword}» حذف شود؟ کارت و سابقهٔ مرورش هم حذف می‌شود.`)) removeMyWord(w.id).catch(() => setMsg("حذف نشد. دوباره امتحان کن."));
+          <button className="btn quiet danger" onClick={async () => {
+            if (await ask({ title: `«${w.headword}» حذف شود؟`, text: "کارت و سابقهٔ مرورش هم حذف می‌شود.", yes: "حذف کن", danger: true }))
+              removeMyWord(w.id).catch(() => setMsg("حذف نشد. دوباره امتحان کن."));
           }}>حذف</button>
         </div>
       )}

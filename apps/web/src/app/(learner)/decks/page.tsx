@@ -1,8 +1,9 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { ask } from "@/lib/ask";
 import { db } from "@/lib/db";
 import { ensureDeck, removeCard, removeDeck } from "@/lib/cards";
 import { cardLabel, cardSearch, cardTags, dateLabel, fa, matches, mediaLabel, plainText, ROWS, type Card } from "@lingos/core";
@@ -11,7 +12,12 @@ import { Rich } from "@/components/CardText";
 import { Chips, Fold, More, Search } from "@/components/List";
 import VoiceInput from "@/components/VoiceInput";
 
-const askRemoveCard = (id: string) => void (confirm("این کارت و سابقهٔ مرورش حذف شود؟") && removeCard(id));
+async function askRemoveCard(id: string) {
+  if (await ask({ title: "این کارت حذف شود؟", text: "سابقهٔ مرورش هم حذف می‌شود.", yes: "حذف کن", danger: true })) await removeCard(id);
+}
+async function askRemoveDeck(id: string, cards: number) {
+  if (await ask({ title: "این دسته حذف شود؟", text: `${fa(cards)} کارت و سابقهٔ مرورشان هم حذف می‌شود.`, yes: "حذف کن", danger: true })) await removeDeck(id);
+}
 
 function Cards({ cards }: { cards: Card[] }) {
   const [rows, setRows] = useState(ROWS);
@@ -102,7 +108,7 @@ export default function Decks() {
                 <div className="row">
                   {due + fresh > 0 && <Link className="btn" href={`/review?deck=${d.id}`}>مرور این دسته</Link>}
                   <Link className="btn ghost" href={`/decks/card?deck=${d.id}`}>کارت تازه</Link>
-                  <button className="btn quiet danger" onClick={() => confirm(`این دسته با ${fa(cards.length)} کارت و سابقهٔ مرورشان حذف می‌شود. حذف شود؟`) && removeDeck(d.id)}>حذف دسته</button>
+                  <button className="btn quiet danger" onClick={() => askRemoveDeck(d.id, cards.length)}>حذف دسته</button>
                 </div>
                 <Cards cards={cards} />
               </Fold>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
+import { ask } from "@/lib/ask";
 import { db, type ErrorOccurrence } from "@/lib/db";
 import { addCard, ensureDeck } from "@/lib/cards";
 import { dateLabel, fa, matches, ROWS, uid } from "@lingos/core";
@@ -67,7 +68,7 @@ export default function Errors() {
   }
 
   async function removePattern(id: string, n: number) {
-    if (!confirm(`این خطا و ${fa(n)} نمونه‌اش حذف شود؟`)) return;
+    if (!(await ask({ title: "این خطا حذف شود؟", text: `${fa(n)} نمونه‌اش هم حذف می‌شود.`, yes: "حذف کن", danger: true }))) return;
     await db.transaction("rw", db.errors, db.occurrences, async () => {
       await db.occurrences.where("errorId").equals(id).delete();
       await db.errors.delete(id);
