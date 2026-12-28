@@ -67,6 +67,10 @@ export default function Errors() {
     setMsg(r === "added" ? "به دستهٔ «خطاهای من» اضافه شد." : "این نمونه قبلاً در مرور بود.");
   }
 
+  async function removeExample(id: string) {
+    if (await ask({ title: "این نمونه حذف شود؟", text: "خود خطا و نمونه‌های دیگرش می‌مانند.", yes: "حذف کن", danger: true })) await db.occurrences.delete(id);
+  }
+
   async function removePattern(id: string, n: number) {
     if (!(await ask({ title: "این خطا حذف شود؟", text: `${fa(n)} نمونه‌اش هم حذف می‌شود.`, yes: "حذف کن", danger: true }))) return;
     await db.transaction("rw", db.errors, db.occurrences, async () => {
@@ -177,7 +181,7 @@ export default function Errors() {
                         ویرایش
                       </button>
                     )}
-                    <button className="btn quiet danger" onClick={() => db.occurrences.delete(o.id)}>
+                    <button className="btn quiet danger" onClick={() => removeExample(o.id)}>
                       حذف نمونه
                     </button>
                   </div>

@@ -90,6 +90,7 @@ try {
     { name: "a card", at: "/decks", yes: "حذف کن", find: async (p) => { await unfold(p, "کارت‌های آزمون"); return fold(p, "کارت‌های آزمون").locator(".list .danger").first(); }, gone: (d) => d.cards.filter((c) => c.deckId === "t-deck").length === 1 && d.reviews.length === 1 },
     { name: "a deck", at: "/decks", yes: "حذف کن", find: async (p) => { await unfold(p, "کارت‌های آزمون"); return p.getByRole("button", { name: "حذف دسته" }); }, gone: (d) => !d.decks.some((x) => x.id === "t-deck") && !d.cards.some((c) => c.deckId === "t-deck") && d.reviews.length === 0 },
     { name: "an own word", at: "/words", yes: "حذف کن", find: async (p) => { await p.fill("#q", "workaround"); return p.locator(".fold-body .danger"); }, gone: (d) => !JSON.stringify(d.meta).includes("workaround") && !d.cards.some((c) => c.back === "workaround") },
+    { name: "an example of an error", at: "/errors", yes: "حذف کن", find: async (p) => { await unfold(p, "حذف a/the"); return p.getByRole("button", { name: "حذف نمونه" }).first(); }, gone: (d) => d.errors.length === 1 && d.occurrences.length === 1 },
     { name: "an error", at: "/errors", yes: "حذف کن", find: async (p) => { await unfold(p, "حذف a/the"); return p.getByRole("button", { name: "حذف این خطا" }); }, gone: (d) => d.errors.length === 0 && d.occurrences.length === 0 },
     { name: "a situation", at: "/practice", yes: "حذف کن", find: async (p) => { await unfold(p, "smaller budget"); return fold(p, "smaller budget").locator(".danger"); }, gone: (d) => !JSON.stringify(d.exercises).includes("smaller budget") && d.meta.some((m) => m.key === "hidden") },
     { name: "a chat", at: "/talk", yes: "حذف کن", find: async (p) => p.locator("main .list .danger").first(), gone: (d) => d.chats.length === 0 && d.messages.length === 0 },
@@ -107,7 +108,7 @@ try {
     cards: [card("t1", "first"), card("t2", "second")],
     reviews: ["t1", "t2"].map((c) => ({ id: `r-${c}`, cardId: c, rating: 3, reviewedAt: at })),
     errors: [{ id: "e1", title: "حذف a/the", reason: "", createdAt: at }],
-    occurrences: [{ id: "o1", errorId: "e1", original: "I need week.", corrected: "I need a week.", createdAt: at }],
+    occurrences: [{ id: "o1", errorId: "e1", original: "I need week.", corrected: "I need a week.", createdAt: at }, { id: "o2", errorId: "e1", original: "It is good idea.", corrected: "It is a good idea.", createdAt: at }],
     chats: [{ id: "c1", partnerId: "p-maya", partnerName: "Maya", createdAt: at, updatedAt: at }],
     messages: [{ id: "m1", chatId: "c1", role: "partner", text: "Hi", createdAt: at }],
   });
