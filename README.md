@@ -98,3 +98,15 @@ Words for everyone come from the admin panel. In the admin word list, open the t
 ## Project
 
 `apps/web` (Next.js), `apps/mobile` (Expo), `packages/core` (shared logic). Rules and commands for contributors and agents are in `CLAUDE.md`.
+
+## License
+
+LingOS is under the [MIT License](LICENSE). You may use, change and share it, also commercially, if you keep the copyright notice and the license text.
+
+Parts made by others keep their own licenses. They are not stored in this repository: `npm install` downloads them, and each package has its license text.
+
+- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn) and [Inter](https://github.com/rsms/inter), SIL Open Font License 1.1.
+- Icons: [Lucide](https://lucide.dev), ISC License. Some come from Feather, MIT License.
+- Review schedule: [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), MIT License.
+
+If you share a built app or a Docker image, include the licenses of the packages inside it.
