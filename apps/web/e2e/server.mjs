@@ -24,9 +24,9 @@ export async function startServer(port) {
       res.setHeader("content-type", "application/json");
       if (req.url.startsWith("/claude/v1/models")) {
         if (req.headers.authorization !== `Bearer ${CLAUDE_KEY}`) { res.statusCode = 401; return res.end("{}"); }
-        return res.end('{"data":[{"id":"claude-test","type":"model"}],"has_more":false}');
+        return res.end('{"data":[{"id":"claude-sonnet-5-6","type":"model"},{"id":"claude-opus-5-6","type":"model"},{"id":"claude-opus-5-5","type":"model"}],"has_more":false}');
       }
-      if (req.url === "/models") return res.end('{"data":[{"id":"test-model"}]}');
+      if (req.url === "/models") return res.end('{"data":[{"id":"test-model"},{"id":"gpt-6.2-sol"},{"id":"gpt-6.3-astra"},{"id":"gpt-6-tts"}]}');
       if (ai.down) { res.statusCode = 500; return res.end("{}"); }
       const system = JSON.parse(body).messages[0].content;
       ai.seen.push(body);

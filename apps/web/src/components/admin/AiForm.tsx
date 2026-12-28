@@ -1,10 +1,11 @@
 "use client";
 
 import { fa } from "@lingos/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { modelsAction, removeKeyAction, saveAiAction, saveKeyAction, testAction } from "@/app/admin/actions";
 import type { AiSettings } from "@/server/ai";
 import type { KeyState, Provider } from "@/server/keys";
+import { bestModel, textModels } from "./models";
 
 const SERVICES: { id: Provider; label: string; get: string }[] = [
   { id: "openai", label: "OpenAI", get: "https://platform.openai.com/api-keys" },
@@ -13,9 +14,9 @@ const SERVICES: { id: Provider; label: string; get: string }[] = [
 ];
 const usable = (k: KeyState) => k.from === "panel" || k.from === "server";
 const SLOTS = [
-  { key: "chat", label: "گفت‌وگو و ترجمه", about: "باید سریع باشد." },
-  { key: "analysis", label: "بازخورد و نکتهٔ مربی", about: "دقت مهم‌تر از سرعت است." },
-  { key: "vision", label: "خواندن عکس", about: "مدل باید تصویر بفهمد." },
+  { key: "chat", label: "گفت‌وگو و ترجمه", about: "پیشنهاد ما قوی است، ولی سریع‌تر جواب می‌دهد." },
+  { key: "analysis", label: "بازخورد و نکتهٔ مربی", about: "پیشنهاد ما قوی‌ترین مدل پایدار این سرویس است." },
+  { key: "vision", label: "خواندن عکس", about: "پیشنهاد ما قوی‌ترین مدل پایدار این سرویس است. مدل باید تصویر بفهمد." },
 ] as const;
 
 export default function AiForm({ initial, initialKeys, accessKey }: {
@@ -24,6 +25,8 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
   const [keys, setKeys] = useState(initialKeys);
   const [typed, setTyped] = useState<Partial<Record<Provider, string>>>({});
   const [s, setS] = useState(initial);
+  const [saved, setSaved] = useState(() => JSON.stringify(initial));
+  const changed = JSON.stringify(s) !== saved;
   const [models, setModels] = useState<Partial<Record<Provider, string[]>>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
@@ -36,7 +39,23 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
     setBusy("");
   }
 
-  const found = (n: number) => `${fa(n)} مدل پیدا شد. پایین‌تر انتخابش کن.`;
+  const found = (n: number) => `${fa(n)} مدل پیدا شد. پایین‌تر پیشنهاد ما انتخاب شده است.`;
+  /** Keeps the list, and fills only the uses of this service that have no model yet. */
+  function gotModels(p: Provider, ids: string[]) {
+    setModels((m) => ({ ...m, [p]: ids }));
+    setS((x) => {
+      const fill = (slot: "chat" | "analysis" | "vision") =>
+        x[slot].provider === p && !x[slot].model ? { ...x[slot], model: bestModel(p, slot, ids) } : x[slot];
+      return { ...x, chat: fill("chat"), analysis: fill("analysis"), vision: fill("vision") };
+    });
+  }
+  useEffect(() => {
+    for (const { id } of SERVICES)
+      if (usable(initialKeys[id]))
+        modelsAction(id).then((r) => (r.ok ? gotModels(id, r.value) : say(id, r.message)), () => {});
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <>
@@ -52,13 +71,13 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
               const r = await saveKeyAction(p, typed[p] ?? "");
               if (!r.ok) return r.message;
               setKeys((x) => ({ ...x, [p]: r.value.state }));
-              setModels((m) => ({ ...m, [p]: r.value.models }));
               setTyped((t) => ({ ...t, [p]: "" }));
               // Uses still waiting for a key move to the service that has one now.
               setS((x) => {
                 const move = (v: typeof x.chat) => (usable(keys[v.provider]) || v.provider === p ? v : { provider: p, model: "" });
                 return { ...x, chat: move(x.chat), analysis: move(x.analysis), vision: move(x.vision) };
               });
+              gotModels(p, r.value.models);
               return `کلید ذخیره شد${r.value.note ? `، ${r.value.note}` : `. ${found(r.value.models.length)}`}`;
             });
           }}>
@@ -82,7 +101,7 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
                 <button type="button" className="btn quiet" disabled={!!busy} onClick={() => run(p, async () => {
                   const r = await modelsAction(p);
                   if (!r.ok) return r.message;
-                  setModels((m) => ({ ...m, [p]: r.value }));
+                  gotModels(p, r.value);
                   return found(r.value.length);
                 })}>گرفتن فهرست مدل‌ها</button>
               )}
@@ -107,11 +126,14 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
       e.preventDefault();
       run("save", async () => {
         const r = await saveAiAction(s);
+        if (r.ok) setSaved(JSON.stringify(s));
         return r.ok ? "ذخیره شد." : r.message;
       });
     }}>
       {SLOTS.map(({ key, label, about }) => {
         const v = s[key];
+        const best = bestModel(v.provider, key, models[v.provider] ?? []);
+        const rest = textModels(models[v.provider] ?? []).filter((m) => m !== best && m !== v.model);
         const set = (patch: Partial<typeof v>) => setS({ ...s, [key]: { ...v, ...patch } });
         return (
           <fieldset key={key} className="card">
@@ -120,14 +142,26 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
             <div className="compare">
               <div>
                 <label className="label" htmlFor={`${key}-p`}>سرویس</label>
-                <select id={`${key}-p`} value={v.provider} onChange={(e) => set({ provider: e.target.value as Provider, model: "" })}>
+                <select id={`${key}-p`} value={v.provider} onChange={(e) => {
+                  const provider = e.target.value as Provider;
+                  set({ provider, model: bestModel(provider, key, models[provider] ?? []) });
+                }}>
                   {SERVICES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
                 </select>
               </div>
               <div>
                 <label className="label" htmlFor={`${key}-m`}>نام مدل</label>
-                <input id={`${key}-m`} type="text" className="en" dir="ltr" list={`${v.provider}-models`} value={v.model}
-                  disabled={!usable(keys[v.provider])} onChange={(e) => set({ model: e.target.value })} />
+                {usable(keys[v.provider]) && models[v.provider]?.length ? (
+                  <select id={`${key}-m`} value={v.model} onChange={(e) => set({ model: e.target.value })}>
+                    {!v.model && <option value="">یک مدل انتخاب کن</option>}
+                    {best && <option value={best}>{best} (پیشنهاد ما)</option>}
+                    {v.model && v.model !== best && <option value={v.model}>{v.model}</option>}
+                    {rest.map((m) => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                ) : (
+                  <input id={`${key}-m`} type="text" className="en" dir="ltr" value={v.model}
+                    disabled={!usable(keys[v.provider])} onChange={(e) => set({ model: e.target.value })} />
+                )}
               </div>
             </div>
             {!usable(keys[v.provider]) && <p className="small">اول کلید این سرویس را در بخش «کلیدها» در بالای صفحه ذخیره کن.</p>}
@@ -141,9 +175,6 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
           </fieldset>
         );
       })}
-      {SERVICES.map(({ id: p }) => (
-        <datalist key={p} id={`${p}-models`}>{models[p]?.map((m) => <option key={m} value={m} />)}</datalist>
-      ))}
       <div className="card">
         <div className="field">
           <label className="label" htmlFor="limit">سقف درخواست در ۲۴ ساعت، برای همه با هم</label>
@@ -161,7 +192,7 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
       </div>
       <div className="savebar">
         <button className="btn" disabled={!!busy}>ذخیره</button>
-        <span role="status" className="small">{notes.save}</span>
+        <span role="status" className="small">{notes.save || (changed && "تغییرها هنوز ذخیره نشده‌اند.")}</span>
       </div>
     </form>
     </>

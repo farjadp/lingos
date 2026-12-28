@@ -139,11 +139,11 @@ try {
   await claude.getByLabel("ذخیرهٔ کلید").click();
   await claude.getByText("کلید ذخیره شد").waitFor();
   ok("a good key is saved and the field is emptied", (await a.inputValue("#anthropic-key")) === "");
-  ok("the model field opens after the key", await a.isEnabled("#chat-m"));
-  await a.fill("#chat-m", CLAUDE_KEY.padEnd(164, "x"));
-  await a.click(".savebar button");
-  await a.waitForSelector("text=در «نام مدل» کلید گذاشته‌ای");
-  ok("a key pasted as a model name is refused", true);
+  await a.selectOption("#analysis-p", "anthropic");
+  ok("a strong model is chosen for each use",
+    (await a.inputValue("#chat-m")) === "claude-sonnet-5-6" && (await a.inputValue("#analysis-m")) === "claude-opus-5-6" &&
+    (await a.inputValue("select#vision-m")) === "gpt-6.3-astra");
+  ok("models for other jobs are hidden", !(await a.innerText("#vision-m")).includes("tts"));
   await a.reload();
   ok("only the end of a saved key comes back", (await claude.getByText("wxyz").isVisible()) && !(await a.content()).includes(CLAUDE_KEY));
   await shot(a, "admin-keys");
@@ -151,8 +151,8 @@ try {
   await claude.getByText("کلید پاک شد").waitFor();
   ok("a key can be removed", await claude.getByText("کلید ندارد").isVisible());
   await a.click("text=گرفتن فهرست مدل‌ها");
-  await a.waitForSelector("text=۱ مدل پیدا شد");
-  for (const k of ["chat", "analysis", "vision"]) await a.fill(`#${k}-m`, "test-model");
+  await a.waitForSelector("text=۴ مدل پیدا شد");
+  for (const k of ["chat", "analysis", "vision"]) await a.selectOption(`select#${k}-m`, "test-model");
   await a.locator("text=آزمایش اتصال").first().click();
   await a.waitForSelector("text=وصل شد");
   await a.check("input[type=checkbox]");

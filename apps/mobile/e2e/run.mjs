@@ -173,7 +173,7 @@ try {
   await a0.click("button:has-text('ورود')");
   await a0.waitForSelector("h1:has-text('نمای کلی')");
   await a0.goto(`${SERVER}/admin/ai`);
-  for (const k of ["chat", "analysis", "vision"]) await a0.fill(`#${k}-m`, "test-model");
+  for (const k of ["chat", "analysis", "vision"]) await a0.selectOption(`select#${k}-m`, "test-model");
   await a0.check("input[type=checkbox]");
   await a0.click(".savebar button");
   await a0.waitForSelector("text=ذخیره شد");
