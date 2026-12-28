@@ -53,6 +53,7 @@ export async function startServer(port) {
       DATABASE_URL: process.env.E2E_DATABASE_URL ?? "", LINGOS_DATA_DIR: path.join(tmp, "db"),
       OPENAI_API_KEY: "fake", GEMINI_API_KEY: "", ANTHROPIC_API_KEY: "",
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${mock.address().port}/claude`, OPENAI_BASE_URL: `http://127.0.0.1:${mock.address().port}`,
+      LINGOS_PROXY_HOPS: "",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -65,7 +66,12 @@ export async function startServer(port) {
     rmSync(tmp, { recursive: true, force: true });
   };
   for (let i = 0; ; i++) {
-    if (await fetch(`http://localhost:${port}/api/content`).then((r) => r.ok, () => false)) break;
+    // The port was taken: whatever answers there is not ours, and must not be tested or changed.
+    if (server.exitCode !== null) {
+      stop();
+      throw new Error(`server stopped\n${log}`);
+    }
+    if (log.includes("Ready") && await fetch(`http://localhost:${port}/api/content`).then((r) => r.ok, () => false)) break;
     if (i > 100) {
       stop();
       throw new Error(`server did not start\n${log}`);
