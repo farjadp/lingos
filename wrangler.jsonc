@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The learner's own server: the web app as plain files, and sync.
+  // Part of the public address. Add random letters: a stranger who guesses it can use up the free requests of the day.
+  "name": "lingos-add-random-letters",
+  "main": "apps/server/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  // No request logs: they would hold addresses, ids and times.
+  "observability": { "enabled": false },
+  "assets": {
+    // Made by `npm run build:static -w apps/web`.
+    "directory": "apps/web/build/out",
+    "binding": "ASSETS",
+    // Only sync. /api/content is a plain file of that build.
+    "run_worker_first": ["/api/sync/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "VAULT", "class_name": "Vault" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vault"] }],
+  // The free plan allows 1 GB for one object. Never go above 950000000 there.
+  "vars": { "MAX_BYTES": "900000000" }
+}
