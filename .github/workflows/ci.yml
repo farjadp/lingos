@@ -36,3 +36,11 @@ jobs:
       - name: Bundle the mobile app for Android, iOS and the browser check
         run: npm run bundle -w apps/mobile
       - run: npm run e2e -w apps/mobile
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - run: curl -fsS http://localhost:3000/api/content | grep -q '"partner"'

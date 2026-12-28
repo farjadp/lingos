@@ -1,0 +1,42 @@
+name: lingos
+
+services:
+  web:
+    build: .
+    image: lingos-web
+    restart: unless-stopped
+    ports: ["${LINGOS_PORT:-3000}:3000"]
+    # Password hash, access key and AI keys. Made by: docker compose run --rm password
+    env_file:
+      - path: apps/web/.env.local
+        required: false
+    environment:
+      DATABASE_URL: postgres://postgres@db:5432/lingos
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/content').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      start_period: 20s
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: lingos
+      # No password: this database has no open port. Only the web service can reach it.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "lingos"]
+      interval: 3s
+      retries: 20
+
+  password:
+    profiles: ["setup"]
+    image: node:22-slim
+    volumes: ["./apps/web:/work"]
+    command: ["node", "/work/scripts/set-password.mjs"]
+
+volumes:
+  db:

@@ -9,7 +9,23 @@ Practise English for real work moments. Persian interface. Admin panel, web app 
 
 It also has a dictionary, sentences for different audiences, conversation partners, and photo vocabulary.
 
-## Run it
+## Run it with Docker
+
+Set the admin password once. It also makes an access key for the AI parts. Only a hash of the password is saved, in `apps/web/.env.local`.
+
+```bash
+docker compose run --rm password
+```
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:3000 for the app and http://localhost:3000/admin for the admin panel. Content is kept in PostgreSQL, in a Docker volume. If port 3000 is busy, put `LINGOS_PORT=3100` in a file named `.env` next to `compose.yaml`. After you change `apps/web/.env.local`, or pull new code, run the second command again.
+
+`docker compose down` stops it and keeps the data. Adding `-v` deletes the content database.
+
+## Run it without Docker
 
 Needs Node.js 20.19 or newer.
 
@@ -35,7 +51,7 @@ Open http://localhost:3000 for the app and http://localhost:3000/admin for the a
 
 ## AI (optional)
 
-Put `OPENAI_API_KEY` or `GEMINI_API_KEY` in `apps/web/.env.local` and restart. In the admin panel choose the models, test the connection and turn AI on. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
+Put `OPENAI_API_KEY` or `GEMINI_API_KEY` in `apps/web/.env.local`, then restart the server (Docker: `docker compose up -d`). In the admin panel choose the models, test the connection and turn AI on. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
 
 Without AI, practice, review, dictionary and ready-made sentences all work.
 

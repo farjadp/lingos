@@ -9,6 +9,7 @@ Personal English practice for a Persian speaker, built around real work moments.
 ## Commands
 
 - `npm run dev`, `npm run build`, `npm start`: web and admin
+- `docker compose up -d --build`: the same server with PostgreSQL
 - `npm run mobile`: Expo
 - `npm run lint`, `npm run typecheck`, `npm test`
 - `npm run e2e -w apps/web`: browser test. Build first.

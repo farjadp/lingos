@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   // Shared TypeScript source from the workspace.
   transpilePackages: ["@lingos/core"],
   turbopack: { root: path.join(__dirname, "../..") },
+  // A small self-contained server for the Docker image.
+  output: process.env.LINGOS_STANDALONE ? "standalone" : undefined,
+  outputFileTracingRoot: path.join(__dirname, "../.."),
   // PGlite loads its WASM files from disk, so it must not be bundled.
   serverExternalPackages: ["@electric-sql/pglite", "postgres"],
   experimental: { serverActions: { bodySizeLimit: "4mb" } },
