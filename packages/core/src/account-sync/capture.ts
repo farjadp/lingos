@@ -154,9 +154,10 @@ function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
     });
     if (!found.length) continue;
     missing[t] = { gone: found.length, of: all.length };
-    // These leave a trace when they are deleted, so an empty table is a bad sign even when it was small.
+    // These leave a trace when they are deleted, so an empty table is a bad sign even with one row.
+    // For the others one row is a normal delete.
     const traced = t === "cards" || t === "situations" || t === "decks" || t === "reviews" || t === "exercises" || t === "attempts";
-    ask ||= found.some(([, x]) => x === "sure") || (traced && away.length === all.length) || (found.length >= MANY_GONE && found.length * 2 >= all.length);
+    ask ||= found.some(([, x]) => x === "sure") || (away.length === all.length && (traced || found.length > 1)) || (found.length >= MANY_GONE && found.length * 2 >= all.length);
   }
   if (ask) for (const r of v.all("hidden")) if (metaOf(rows, "hidden") === undefined && r.life.on) unexplained.add(recordKey(r));
   return { unexplained, confirm: ask ? missing : null };

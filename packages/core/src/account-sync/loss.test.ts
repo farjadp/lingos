@@ -244,6 +244,8 @@ describe("records from outside", () => {
     put("messages", "role", "admin");
     put("attempts", "transferScore", 9);
     put("settings", "value", -1e300);
+    put("words", "word", { headword: "", fa: ["x"], example: "" });
+    put("words", "word", { headword: "x", fa: [], example: "" });
     const fsrs = some("reviews").cells.before.v as object;
     for (const bad of [{ due: "junk" }, { state: 77 }, { reps: 1e300 }, { stability: -5 }, { state: 2, stability: 0 }]) put("cards", "fsrs", { ...fsrs, ...bad });
   });
@@ -369,6 +371,28 @@ describe("a device that lost data", () => {
     expect(a.sync(account).confirm).toBeNull();
     b.sync(account);
     for (const x of ["cards", "reviews", "attempts", "chats", "errors"] as const) expect(b.list(x)).toEqual([]);
+  });
+
+  it.each(["chats", "errors", "occurrences"] as const)("asks when two or more were there and %s is empty", (t) => {
+    const { a } = pair((d) => {
+      for (const x of ["1", "2"]) {
+        d.say(x);
+        d.mistake(x, x);
+      }
+    });
+    // The rows that belong to them are gone too, so nothing else gives it away.
+    a.rows[t] = [];
+    if (t === "chats") a.rows.messages = [];
+    if (t === "errors") a.rows.occurrences = [];
+    expect(a.step().confirm).toMatchObject({ [t]: { gone: 2, of: 2 } });
+  });
+
+  it.each([[5, 8, true], [4, 8, false], [5, 12, false]])("with %i of %i chats gone, asks: %s", (gone, of, asks) => {
+    const { a } = pair((d) => {
+      for (let i = 0; i < of; i++) d.say(`m${i}`);
+    });
+    for (const c of a.list<{ id: string }>("chats").slice(0, gone)) a.removeChat(c.id);
+    expect(a.step().confirm).toEqual(asks ? { chats: { gone, of } } : null);
   });
 
   it("asks when all chats are gone at once, although each could have been deleted", () => {

@@ -192,6 +192,12 @@ const fsrsShape = shape(
   },
   { last_review: date },
 );
+const wordShape = shape({ headword: text, fa: texts, example: text });
+/** The apps drop a word without these, and that would look like a delete. */
+const word: Clean = (v) => {
+  const w = wordShape(v) as { headword: string; fa: string[] } | undefined;
+  return w && w.headword && w.fa.length ? w : undefined;
+};
 /** The scheduler cannot go on from a learned card without stability. */
 const state: Clean = (v) => {
   const s = fsrsShape(v) as { state: number; stability: number } | undefined;
@@ -257,7 +263,7 @@ export const SPECS = {
   chats: { fields: { partnerId: [id], partnerName: [text], createdAt: [date], updatedAt: [date, "max"], coachNote: [text] }, need: ["partnerId"] },
   messages: { fields: { chatId: [id], role: [one("user", "partner")], text: [text], correction: [text], createdAt: [date] }, need: ["chatId", "role", "text"] },
   // The parts of `meta`, one record for each word or setting.
-  words: { fields: { word: [shape({ headword: text, fa: texts, example: text })] }, need: ["word"] },
+  words: { fields: { word: [word] }, need: ["word"] },
   known: { fields: {}, toggle: true },
   hidden: { fields: {}, toggle: true },
   settings: { fields: { value: [(v) => v] } },
