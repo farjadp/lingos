@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { Link, useSearchParams } from "@/lib/nav";
 import { Suspense, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, nowIso, uid, type Attempt } from "@/lib/db";

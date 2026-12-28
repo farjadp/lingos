@@ -1,8 +1,7 @@
 "use client";
 
 import { BookOpen, Camera, Languages } from "lucide-react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, usePathname } from "@/lib/nav";
 
 const TABS = [
   { href: "/words", Icon: BookOpen, label: "واژه‌نامه" },

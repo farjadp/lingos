@@ -1,11 +1,11 @@
 import { MAX_VOICE_SECONDS, type PartnerContent, type VoiceLang } from "@lingos/core";
 import { useEffect, useRef, useState } from "react";
-import { ai, messageOf } from "./ai";
+import { ai, messageOf, VOICE_GOES } from "@/lib/ai";
 import { canListen, listen } from "./speech";
 
 /**
  * Speaking in place of typing. The browser's own service comes first: it is live and needs no key.
- * Where that is missing or refused, a short recording goes to this server and comes back as text.
+ * Where that is missing or refused, a short recording goes to the AI module and comes back as text.
  */
 
 export const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
@@ -110,7 +110,7 @@ export function useVoice(value: string, onText: (t: string) => void, accent: Par
         error: (m, code) => {
           if ((code === "network" || code === "service-not-allowed") && canRecord()) {
             liveRefused = true;
-            setError("سرویس صدای این مرورگر کار نکرد. دوباره بزن تا سرور خودت آن را متن کند.");
+            setError(VOICE_GOES.retry);
           } else setError(m);
         },
         end: over,

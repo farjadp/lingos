@@ -4,13 +4,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { CLAUDE_KEY, KEY, PASSWORD, startServer } from "./server.mjs";
+import { watch } from "./watch.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const { base: B, ai, tmp, stop, log } = await startServer(Number(process.env.E2E_PORT ?? 4180));
 
 let failed = 0;
+const seen = watch(() => { console.log(log().slice(-1500)); stop(); });
 const ok = (name, cond) => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
   if (!cond) failed++;
 };
@@ -21,7 +24,7 @@ try {
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
     // The tests make no sound. The browser flag does not cover the computer's own reading voice.
-    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
+    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; delete window.showSaveFilePicker; });
     ctx.setDefaultTimeout(8000);
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
@@ -29,6 +32,8 @@ try {
     return p;
   };
   const shot = (p, name) => shots && p.waitForTimeout(700).then(() => p.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }));
+  /** The learner screens ask in the page. */
+  const yes = (p, name = "حذف کن") => p.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
   const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
   // ---------- Admin ----------
@@ -284,6 +289,7 @@ try {
   await p.goto(`${B}/practice`);
   await p.locator(".fold-head", { hasText: "smaller budget" }).click();
   await p.locator(".fold", { hasText: "smaller budget" }).getByText("حذف", { exact: true }).click();
+  await yes(p);
   await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   const b = await open();
   await b.goto(`${B}/admin/login`);
@@ -408,6 +414,7 @@ try {
   await p.locator(".fold", { hasText: "محدودهٔ پروژه" }).waitFor();
   await p.locator(".fold-head", { hasText: "scope" }).click();
   await p.locator(".fold-body").getByText("حذف", { exact: true }).click();
+  await yes(p);
   await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   ok("own words can be changed and deleted, with their card", (await count("cards")) === withCard - 1);
 
@@ -495,6 +502,7 @@ try {
   for (const c of made) {
     await p.fill("#q", c.id === made[0].id ? "changed" : "iron out");
     await p.locator(".list > li .danger").first().click();
+    await yes(p);
     await p.waitForFunction(() => document.querySelectorAll(".list > li").length === 0);
   }
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
@@ -554,6 +562,7 @@ try {
   await p.waitForSelector(".list .item");
   ok("search reads the words, and the list shows as a list", (await p.locator(".list .item").count()) === 2 && (await p.locator(".list .m-hg").innerText()) === "Friday");
   await p.locator(".list > li", { has: p.locator(".item") }).locator(".danger").click();
+  await yes(p);
   await p.waitForFunction(() => !document.querySelector(".list .item"));
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
   ok("sounds go with their card", (await count("media")) === 0);
@@ -630,17 +639,20 @@ try {
   await p.goto(`${B}/settings`);
   await p.waitForSelector("text=گرفتن فایل پشتیبان");
   const [bk] = await Promise.all([p.waitForEvent("download"), p.click("text=گرفتن فایل پشتیبان")]);
+  await yes(p, "بله، آنجاست");
   const back = path.join(tmp, "backup.json");
   await bk.saveAs(back);
   const text = readFileSync(back, "utf8");
   const d = JSON.parse(text);
   ok("backup has chats and no access key", d.version === 4 && d.data.messages.length === 3 && !text.includes(KEY));
   await p.click("text=پاک کردن دادهٔ این مرورگر");
+  await yes(p, "پاک کن");
   await p.waitForSelector("text=همه چیز از این مرورگر پاک شد");
   await p.reload();
   await p.waitForSelector("text=۰ کارت");
   ok("wipe stays empty after a reload", true);
   await p.setInputFiles("input[type=file]", back);
+  await yes(p, "جایگزین کن");
   await p.waitForSelector("text=بازیابی انجام شد");
   ok("restore brings everything back", (await count("cards")) === d.data.cards.length && (await count("messages")) === 3);
   writeFileSync(back, '{"x":1}');
@@ -696,6 +708,28 @@ try {
     if (!(await wide(m))) bad.push(u);
   }
   await shot(m, "phone-admin");
+
+  // Someone else guesses, with a new made-up address each time.
+  const x = await open();
+  await x.goto(`${B}/admin/login`);
+  const answers = [];
+  for (let i = 0; i < 6; i++) {
+    await x.setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${i}` });
+    await x.fill("#password", `guess ${i}`);
+    await x.click("button:has-text('ورود')");
+    // The form empties the field together with showing its answer, so an older message is never read.
+    // Not response.finished(): Next cancels the stream once it has the answer, and then that never settles.
+    await x.waitForFunction(() => !document.querySelector("#password").value && !document.querySelector("form button").disabled);
+    answers.push(await x.locator("[role=alert].error").innerText());
+  }
+  ok("a made-up address gives no extra tries", answers.slice(0, 5).every((t) => t.includes("درست نیست")) && answers[5].includes("تلاش‌ها زیاد شد"));
+  await m.goto(`${B}/admin`);
+  await m.click("text=خروج");
+  await m.waitForURL(/login/);
+  await m.fill("#password", PASSWORD);
+  await m.click("button:has-text('ورود')");
+  await m.waitForSelector("h1:has-text('نمای کلی')");
+  ok("a browser that signed in before still gets in", true);
   ok(`no sideways scroll on a phone ${bad.join(" ")}`, bad.length === 0);
   ok(`no page errors ${errs.join(" | ")}`, errs.length === 0);
   ok("server log is clean", !/error|warn/i.test(log()) || (console.log(log().slice(-1500)), false));

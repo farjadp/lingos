@@ -1,10 +1,9 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CONTEXTS, type Situation } from "@lingos/core";
 import { Chips } from "@/components/List";
-import Link from "next/link";
+import { Link, useRouter, useSearchParams } from "@/lib/nav";
 import { db, nowIso, uid } from "@/lib/db";
 import VoiceInput from "@/components/VoiceInput";
 

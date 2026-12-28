@@ -3,7 +3,7 @@
 import { fa, NEW_PER_DAY_OPTIONS, STEP_FA, streak } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BookOpen, Briefcase, Check, Flame, Layers, Plus } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 import En from "@/components/En";
 import { db } from "@/lib/db";
 import { Chips } from "@/components/List";

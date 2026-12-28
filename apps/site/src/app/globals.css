@@ -1,0 +1,650 @@
+/* LingOS website. Persian hangs from the right edge, English from the left. Colours match apps/web. */
+/* Persian while the site's font is on its way: a system font at about the same width, so lines break in the same places. */
+@font-face {
+  font-family: Meanwhile;
+  src: local("Arial");
+  font-weight: 100 500;
+  size-adjust: 118%;
+  unicode-range: U+600-6FF;
+}
+@font-face {
+  font-family: Meanwhile;
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 900;
+  size-adjust: 118%;
+  unicode-range: U+600-6FF;
+}
+/* The same for Android, which has no Arial. A device uses only the first of these two families that it has. */
+@font-face {
+  font-family: Meanwhile Android;
+  src: local("Noto Naskh Arabic UI"), local("NotoNaskhArabicUI"), local("Noto Naskh Arabic"), local("NotoNaskhArabic-Regular");
+  font-weight: 100 500;
+  size-adjust: 106%;
+  unicode-range: U+600-6FF;
+}
+@font-face {
+  font-family: Meanwhile Android;
+  src: local("Noto Naskh Arabic UI Bold"), local("NotoNaskhArabicUI-Bold"), local("Noto Naskh Arabic Bold"), local("NotoNaskhArabic-Bold");
+  font-weight: 600 900;
+  size-adjust: 106%;
+  unicode-range: U+600-6FF;
+}
+
+:root {
+  --voice: #fc2a00; /* The mark and active recording only. */
+  --voice-dark: #bd2300;
+  --ink: #080808;
+  --paper: #f6f5f2;
+  --white: #ffffff;
+  --muted: #5f5d58;
+  --line: #b9b5ac;
+  --edge: clamp(24px, 5vw, 72px);
+
+  /* Type for Rubik, the free font. The bought one has its own numbers below: its letters are narrower. */
+  --font: "Rubik Variable", Meanwhile, Meanwhile Android, Arial, sans-serif;
+  --headline: min(11.2cqi, 78px);
+  --h1-line: 1.3;
+  --h2: clamp(30px, 3.7vw, 48px);
+  --h2-line: 1.4;
+  --heavy: 800;
+  --h3: 21px;
+  --strong: 700;
+  --text: 17.5px;
+  --text-line: 1.9;
+  --lead-line: 1.85;
+  --label: 600;
+  --button: 16.5px;
+  --nav: 15.5px;
+  --nav-weight: 500;
+  --ask: clamp(39px, 5.1vw, 73px);
+}
+[data-font="kalameh"] {
+  --font: Kalameh, Meanwhile, Meanwhile Android, Arial, sans-serif;
+  --headline: min(12.6cqi, 92px);
+  --h1-line: 1.28;
+  --h2: clamp(32px, 3.7vw, 52px);
+  --h2-line: 1.35;
+  --heavy: 900;
+  --h3: 22px;
+  --strong: 800;
+  --text: 18px;
+  --text-line: 1.85;
+  --lead-line: 1.8;
+  --label: 700;
+  --button: 17px;
+  --nav: 16px;
+  --nav-weight: 600;
+  --ask: clamp(39px, 5.6vw, 80px);
+}
+
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--paper);
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  font: 400 var(--text)/var(--text-line) var(--font);
+  color: var(--ink);
+  background: var(--paper);
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+img,
+svg {
+  display: block;
+  flex: none;
+}
+a {
+  color: inherit;
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+/* These receive focus from a script or the skip link. They are not controls. */
+[tabindex="-1"]:focus {
+  outline: 0;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: var(--heavy);
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(38px, 6vw, 72px);
+  line-height: var(--h1-line);
+}
+/* A share of its own column, not of the window, so each sentence keeps to one line at every width. */
+.hero h1 {
+  container-type: inline-size;
+}
+.hero h1 span {
+  display: block;
+  font-size: var(--headline);
+}
+h2 {
+  font-size: var(--h2);
+  line-height: var(--h2-line);
+}
+h3 {
+  font-size: var(--h3);
+  font-weight: var(--strong);
+  line-height: 1.6;
+  margin-block-end: 4px;
+}
+
+.en {
+  line-height: 1.35;
+  unicode-bidi: isolate;
+}
+.wrap {
+  max-width: 1360px;
+  margin-inline: auto;
+  padding-inline: var(--edge);
+}
+.muted {
+  color: var(--muted);
+}
+.measure {
+  max-width: 40em;
+}
+.fine {
+  max-width: 44em;
+  font-size: 15px;
+  color: var(--muted);
+}
+.label {
+  display: block;
+  font-weight: var(--label);
+}
+.duo {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 64px;
+}
+
+.skip {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 16px;
+  z-index: 1;
+  padding: 12px 24px;
+  border-radius: 999px;
+  color: var(--white);
+  background: var(--ink);
+  /* Its own height, so it is hidden at any text size. */
+  transform: translateY(-100%);
+}
+.skip:focus {
+  transform: translateY(12px);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 24px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-size: var(--button);
+  font-weight: var(--label);
+  color: var(--white);
+  background: var(--voice-dark);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn:hover {
+  background: #a31e00;
+}
+.btn.line,
+.btn.text {
+  color: inherit;
+  background: transparent;
+}
+.btn.line {
+  border-color: currentColor;
+}
+.btn.line:hover {
+  color: var(--white);
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.btn.text {
+  padding-inline: 8px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 6px;
+  text-decoration-thickness: 1px;
+}
+.btn.icon {
+  flex: none;
+  width: 48px;
+  padding: 0;
+}
+.btn.recording {
+  color: var(--ink);
+  background: var(--voice);
+}
+
+/* Header */
+.top {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding-block: 16px;
+}
+.top nav {
+  display: flex;
+  gap: 8px;
+}
+.top nav a {
+  padding: 8px 12px;
+  font-size: var(--nav);
+  font-weight: var(--nav-weight);
+  text-decoration: none;
+}
+.top nav a:hover {
+  text-decoration: underline;
+}
+.top nav {
+  margin-inline-start: auto;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+  align-items: end;
+  gap: 24px 64px;
+  padding-block: clamp(32px, 5vw, 64px);
+}
+.hero p {
+  max-width: 30em;
+  margin-block-end: 24px;
+  font-size: calc(var(--text) + 2px);
+  line-height: var(--lead-line);
+}
+
+.hero .fine {
+  margin-block: 12px 0;
+  font-size: 16px;
+  line-height: var(--text-line);
+}
+
+/* The exercise */
+.try {
+  padding-block: clamp(32px, 4vw, 56px) clamp(48px, 6vw, 88px);
+  background: var(--white);
+}
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+.step h2 {
+  font-size: 21px;
+  font-weight: var(--strong);
+}
+.ask {
+  margin-block: clamp(24px, 3vw, 40px);
+  font-size: var(--ask);
+  font-weight: var(--strong);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+}
+.work {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 24px 64px;
+}
+.hint {
+  margin-block-start: 16px;
+  padding: 16px;
+  background: var(--paper);
+}
+.hint summary {
+  min-height: 44px;
+  align-content: center;
+  font-weight: 700;
+  cursor: pointer;
+}
+.write {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-block-start: 16px;
+  border-block-end: 4px solid var(--ink);
+}
+.write textarea {
+  width: 100%;
+  min-height: 88px;
+  max-height: 60vh;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 0;
+  font: 500 clamp(22px, 2.4vw, 34px)/1.4 var(--font);
+  color: inherit;
+  background: transparent;
+  resize: none;
+  field-sizing: content;
+}
+.write textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+/* The ring goes around the whole field and clear of the label, so it does not cut through any text. */
+.write textarea:focus-visible {
+  outline: 0;
+}
+.write:has(textarea:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 8px;
+}
+/* The microphone stays on the right, where the Persian reader starts. */
+.write .btn {
+  order: -1;
+  margin-block-end: 8px;
+}
+.error {
+  margin-block-start: 8px;
+  font-weight: 700;
+  color: var(--voice-dark);
+}
+.write ~ .error {
+  margin-block-start: 16px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-block: 24px 16px;
+}
+.result-title {
+  margin-block-end: 24px;
+  font-size: 26px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 64px;
+}
+.pair .btn {
+  margin-block-start: 8px;
+}
+.answer {
+  font-size: clamp(22px, 2.3vw, 32px);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.answer + .fine {
+  margin-block-start: 12px;
+}
+@media (scripting: none) {
+  .needs-js {
+    display: none;
+  }
+}
+
+/* Steps 2 to 4 */
+.next {
+  padding-block: clamp(64px, 8vw, 120px);
+}
+.next ol {
+  display: grid;
+  gap: clamp(56px, 7vw, 104px);
+  margin-block-start: clamp(32px, 4vw, 56px);
+}
+.next ol > li {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: 16px 64px;
+}
+.big {
+  font-size: clamp(25px, 3.3vw, 46px);
+  font-weight: var(--label);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.was {
+  margin-block-end: 16px;
+  font-size: clamp(20px, 2.1vw, 28px);
+  color: var(--muted);
+}
+/* About the English card, so it sits under it on the left. */
+.card-front {
+  margin-block-start: 12px;
+  font-size: 16px;
+  color: var(--muted);
+  text-align: end;
+}
+.grades {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 28px;
+  margin-block-start: 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Today */
+.day {
+  color: var(--white);
+  background: var(--ink);
+}
+.day .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  align-items: center;
+  gap: 32px 64px;
+}
+.day .copy {
+  padding-block: clamp(56px, 7vw, 104px);
+}
+.day p {
+  max-width: 32em;
+  margin-block-start: 16px;
+}
+.day figure {
+  align-self: end;
+  justify-self: center;
+  width: min(100%, 380px);
+  max-height: 560px;
+  margin-block-start: 48px;
+  overflow: hidden;
+  border-radius: 28px 28px 0 0;
+}
+.day img {
+  width: 100%;
+  height: auto;
+}
+
+.words {
+  padding-block: clamp(64px, 8vw, 120px);
+}
+.words .duo,
+.ai .duo {
+  margin-block-start: 40px;
+}
+.headword {
+  font-size: clamp(50px, 8.4vw, 124px);
+  font-weight: var(--strong);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+/* These are headings for the Persian under them, so they share its edge. */
+.words .headword {
+  text-align: end;
+}
+.meaning {
+  margin-block-start: 8px;
+  font-size: var(--h3);
+  font-weight: var(--strong);
+}
+.words p:not(.headword) {
+  max-width: 28em;
+}
+
+.ai {
+  padding-block: clamp(64px, 8vw, 112px);
+  background: var(--white);
+}
+.ai h2 + p,
+.where h2 + p {
+  margin-block-start: 12px;
+}
+.ai ul {
+  display: grid;
+  gap: 16px;
+  margin-block-start: 16px;
+}
+.ai li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 16px;
+}
+.ai li svg {
+  margin-block-start: 6px;
+}
+.ai .fine {
+  margin-block-start: 24px;
+}
+.ai .duo + p {
+  margin-block-start: 40px;
+}
+
+.where {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 40px 64px;
+  padding-block: clamp(64px, 8vw, 120px);
+}
+.where dl {
+  display: grid;
+  align-content: start;
+  gap: 32px;
+}
+.where dt {
+  font-size: var(--h3);
+  font-weight: var(--strong);
+  line-height: 1.6;
+}
+.where .btn {
+  margin-block-start: 24px;
+}
+
+.project {
+  padding-block: clamp(64px, 8vw, 112px);
+  background: var(--white);
+}
+.project .duo {
+  margin-block-start: 24px;
+}
+.project .btn {
+  margin-block-start: 24px;
+}
+.project p + p {
+  margin-block-start: 16px;
+}
+
+footer {
+  padding-block: 40px 56px;
+  border-block-start: 1px solid var(--line);
+}
+footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+footer nav a {
+  min-height: 44px;
+  align-content: center;
+}
+footer p {
+  font-size: 16px;
+}
+
+.missing {
+  display: grid;
+  justify-items: start;
+  gap: 32px;
+  padding-block: 32px 96px;
+}
+
+@media (max-width: 820px) {
+  .hero h1 span {
+    font-size: min(var(--headline), 72px);
+  }
+  .top {
+    gap: 8px;
+  }
+  .top nav {
+    display: none;
+  }
+  .top nav + .btn {
+    margin-inline-start: auto;
+    padding-inline: 16px;
+    font-size: 16px;
+  }
+  .hero,
+  .work,
+  .pair,
+  .duo,
+  .next ol > li,
+  .day .wrap,
+  .where {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .day .copy {
+    padding-block-end: 0;
+  }
+  .day figure {
+    width: min(100%, 320px);
+    max-height: 480px;
+    margin-block-start: 0;
+  }
+}
+
+/* The longest button and the logo share one row on the smallest phones. */
+@media (max-width: 360px) {
+  .top img {
+    width: 104px;
+    height: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

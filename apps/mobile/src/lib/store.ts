@@ -1,4 +1,4 @@
-import { TABLES, type Card, type Chat, type ChatMessage, type ContentBundle, type Attempt, type Deck,
+import { TABLES, type Card, type Chat, type ChatMessage, type ContentBundle, type ContentFrom, type Attempt, type Deck,
   type ErrorOccurrence, type ErrorPattern, type Exercise, type Media, type Meta, type ReviewEvent, type Situation } from "@lingos/core";
 
 /**
@@ -19,8 +19,8 @@ export interface Rows {
   messages: ChatMessage;
   media: Media;
   meta: Meta;
-  /** Copy of the server's content. Not part of a backup. */
-  cache: { key: string; value: ContentBundle };
+  /** Copy of the ready-made content, and where it came from. Not part of a backup. */
+  cache: { key: string; value: ContentBundle; from?: ContentFrom };
 }
 export type Table = keyof Rows;
 export const ALL_TABLES: Table[] = [...TABLES, "cache"];

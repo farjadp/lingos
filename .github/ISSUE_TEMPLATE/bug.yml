@@ -1,0 +1,53 @@
+name: 🐞 Bug
+description: Something does not work. فارسی هم می‌توانی بنویسی.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Please leave out keys, passwords, private addresses and names of real people or clients, also in pictures.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to repeat it
+      placeholder: |
+        1. Open Review
+        2. Press …
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Web app
+        - Admin panel
+        - iPhone or iPad app
+        - Android app
+        - Installation, update or backup
+        - Website
+        - I am not sure
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Device, browser and version
+      placeholder: Android phone, Chrome
+  - type: input
+    id: version
+    attributes:
+      label: LingOS version
+      description: The result of `git rev-parse --short HEAD`, and whether you use Docker or Node.js.
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or log
+      description: Look through them for private text first.

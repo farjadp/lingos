@@ -1,6 +1,6 @@
 import {
-  dayKey, DEFAULT_CONTENT, makeDump, myWords, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
-  type Attempt, type Card, type ContentBundle, type Dump, type Grade, type Media, type Word,
+  dayKey, makeDump, myWords, newFsrsState, nowIso, offlineContent, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
+  type Attempt, type Card, type ContentBundle, type ContentFrom, type Dump, type Grade, type Media, type Word,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
 
@@ -11,31 +11,51 @@ const hiddenIds = (tx: Pick<Tx, "get">) => (tx.get("meta", "hidden")?.value as s
 const hide = (tx: Tx, ...ids: string[]) =>
   tx.put("meta", { key: "hidden", value: [...new Set([...hiddenIds(tx), ...ids])] });
 
-export const applyContent = (s: Store, content: ContentBundle) =>
-  s.mutate((tx) => {
-    const plan = planSync(content, {
-      situations: tx.all("situations"),
-      exercises: tx.all("exercises"),
-      decks: tx.all("decks"),
-      cards: tx.all("cards"),
-      hidden: hiddenIds(tx),
-      answered: [...new Set(tx.all("attempts").map((a) => a.situationId))],
-    });
-    tx.put("situations", ...plan.situations);
-    tx.put("exercises", ...plan.exercises);
-    tx.put("decks", ...plan.decks);
-    tx.put("cards", ...plan.cards);
-    tx.del("situations", ...plan.removeSituations);
-    tx.del("exercises", ...plan.removeExercises);
-    tx.del("cards", ...plan.removeCards);
-    tx.del("decks", ...plan.removeDecks);
-    tx.put("cache", { key: "content", value: content });
-  });
+/** Set by "delete everything". Until the learner asks, the app's own new items stay away too. */
+const NO_READY = "noReadyContent";
 
-export async function showHiddenAgain(s: Store) {
-  await s.mutate((tx) => tx.del("meta", "hidden"));
-  await applyContent(s, s.get("cache", "content")?.value ?? DEFAULT_CONTENT);
+function putContent(tx: Tx, content: ContentBundle, from: ContentFrom, addOnly = false) {
+  if (from === "app" && tx.get("meta", NO_READY))
+    hide(tx, ...content.situation.filter((x) => !tx.get("situations", x.id)).map((x) => x.id),
+      ...content.deck.filter((x) => !tx.get("decks", x.id)).map((x) => x.id));
+  const plan = planSync(content, {
+    situations: tx.all("situations"),
+    exercises: tx.all("exercises"),
+    decks: tx.all("decks"),
+    cards: tx.all("cards"),
+    hidden: hiddenIds(tx),
+    answered: [...new Set(tx.all("attempts").map((a) => a.situationId))],
+    addOnly,
+  });
+  tx.put("situations", ...plan.situations);
+  tx.put("exercises", ...plan.exercises);
+  tx.put("decks", ...plan.decks);
+  tx.put("cards", ...plan.cards);
+  tx.del("situations", ...plan.removeSituations);
+  tx.del("exercises", ...plan.removeExercises);
+  tx.del("cards", ...plan.removeCards);
+  tx.del("decks", ...plan.removeDecks);
+  tx.put("cache", { key: "content", value: content, from });
 }
+export const applyContent = (s: Store, content: ContentBundle, from: ContentFrom) => s.mutate((tx) => putContent(tx, content, from));
+
+/** `own`: the content inside this version of the app. Runs at every start, before the first screen. */
+export async function startContent(s: Store, own?: ContentBundle) {
+  const kept = s.get("cache", "content");
+  const { value, from, isNew } = offlineContent(kept, own);
+  if (!isNew) return;
+  const saved = applyContent(s, value, from);
+  // An update that cannot be saved must not stop the app: the older copy still works, and the next start tries again.
+  await (kept ? saved.catch(() => {}) : saved);
+}
+
+export const showHiddenAgain = (s: Store) =>
+  s.mutate((tx) => {
+    tx.del("meta", "hidden", NO_READY);
+    const { value, from } = offlineContent(tx.get("cache", "content"));
+    // After a restore, the rows can be newer than the kept copy, or the owner's own. So only add.
+    putContent(tx, value, from, from === "server");
+  });
 
 /** `due` is the date the learner saw. A second tap finds a new date and is ignored. */
 export const recordReview = (s: Store, cardId: string, rating: Grade, due: string) =>
@@ -283,19 +303,30 @@ export const removeChat = (s: Store, id: string) =>
     tx.del("chats", id);
   });
 
-export const exportAll = (s: Store): Dump =>
-  makeDump(Object.fromEntries(TABLES.map((t) => [t, s.all(t)])) as unknown as Dump["data"]);
+export const exportAll = (s: Store): Dump => ({
+  ...makeDump(Object.fromEntries(TABLES.map((t) => [t, s.all(t)])) as unknown as Dump["data"]),
+  ...(s.get("cache", "content")?.from === "app" && { contentFrom: "app" as const }),
+});
+/**
+ * If the app brought the ready-made items in the file, they get its newer text at once. If not, or if the file
+ * does not say, they count as the owner's: the app's content no longer replaces or removes anything here.
+ */
 export const restoreAll = (s: Store, d: Dump) =>
   s.mutate((tx) => {
     for (const t of TABLES) {
       tx.clear(t);
       tx.put(t, ...((d.data[t] ?? []) as never[]));
     }
+    const kept = tx.get("cache", "content");
+    if (kept?.from !== "app") return;
+    if (d.contentFrom === "app") putContent(tx, kept.value, "app");
+    else tx.put("cache", { ...kept, from: "server" });
   });
-/** Ready-made content stays away too, until the learner asks for it. */
+/** Ready-made content stays away too, until the learner asks for it or connects a server with other content. */
 export const wipeAll = (s: Store) =>
   s.mutate((tx) => {
     const c = tx.get("cache", "content")?.value;
     for (const t of TABLES) tx.clear(t);
     if (c) hide(tx, ...[...c.situation, ...c.deck].map((x) => x.id));
+    tx.put("meta", { key: NO_READY, value: true });
   });
