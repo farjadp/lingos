@@ -1,0 +1,25 @@
+name: 💡 Idea
+description: Something that would help you learn. فارسی هم می‌توانی بنویسی.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        LingOS is a personal, free project. Each person runs their own copy. Accounts, ads, tracking and a hosted service are not planned.
+  - type: textarea
+    id: moment
+    attributes:
+      label: When did you miss it?
+      description: Tell the real moment, without names of people or clients. It helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do now instead?
