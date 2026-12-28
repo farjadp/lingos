@@ -76,6 +76,16 @@ export default function Settings() {
     }
   }
 
+  async function doShowHidden() {
+    setMsg("");
+    try {
+      await showHiddenAgain();
+      setMsg("محتوای آماده برگشت.");
+    } catch {
+      setMsg("محتوای آماده برنگشت و چیزی عوض نشد. دوباره امتحان کن.");
+    }
+  }
+
   async function doWipe() {
     setMsg("");
     const yes = await ask({
@@ -146,10 +156,7 @@ export default function Settings() {
         <section className="card">
           <h2>محتوای آماده</h2>
           <p className="muted">{fa(counts.hidden)} مورد آماده را حذف کرده‌ای و دیگر نمی‌آید.</p>
-          <button className="btn ghost" onClick={async () => {
-            await showHiddenAgain();
-            setMsg("محتوای آماده برگشت.");
-          }}>
+          <button className="btn ghost" onClick={doShowHidden}>
             آوردن دوباره
           </button>
         </section>
