@@ -51,6 +51,8 @@ Open http://localhost:3000 for the app and http://localhost:3000/admin for the a
 
 **Keep admin on your own computer or home network. Do not open it to the internet.**
 
+If wrong guesses block a new browser, use one that has signed in before, or wait until 15 minutes pass without guesses.
+
 ## AI (optional)
 
 Open http://localhost:3000/admin/ai and enter a key for OpenAI, Google Gemini or Claude. One is enough. Then choose the models, test the connection and turn AI on. Keys are saved encrypted, and the secret that opens them stays in `apps/web/.env.local`. If you change `LINGOS_ACCESS_KEY`, enter the keys again. You can also set `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in that file. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
