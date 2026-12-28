@@ -40,7 +40,7 @@ services:
     volumes: ["./apps/web:/work"]
     # The container is root. On Linux the private file would be root's too, and Compose could not read it.
     # So it goes to the owner of the folder.
-    command: ["sh", "-c", "node /work/scripts/set-password.mjs; s=$$?; [ ! -f /work/.env.local ] || chown $$(stat -c %u:%g /work) /work/.env.local; exit $$s"]
+    command: ["sh", "-c", "node /work/scripts/set-password.mjs; s=$$?; [ ! -f /work/.env.local ] || chown -h $$(stat -c %u:%g /work) /work/.env.local; exit $$s"]
 
 volumes:
   db:

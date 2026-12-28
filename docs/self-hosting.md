@@ -14,7 +14,7 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/), Git, and Nod
    git clone https://github.com/farjadp/lingos.git && cd lingos
    ```
 
-2. Decide who can reach it. Without this step, everyone on your home network can open the app, the admin sign-in page and the published content. The connection is plain http, so use this only on a network you trust. You need it open for `npm run phone`.
+2. Decide who can reach it. Without this step, everyone on your home network can open the app, the admin sign-in page and the published content. The connection is plain http, so use this only on a network you trust. You need it open for `npm run phone`, which also needs `npm install` once.
 
    To keep it on this computer only, which is also right for a rented server:
 
@@ -38,7 +38,7 @@ Open http://localhost:3000. The admin panel is at http://localhost:3000/admin. T
 
 - Port 3000 is busy: add `LINGOS_PORT=3100` to `.env` and do step 4 again.
 - A second copy on the same computer: add another name, such as `COMPOSE_PROJECT_NAME=lingos2`, and another port to its `.env` **before** step 3. Without it both copies use the same database.
-- "Permission denied" for `apps/web/.env.local` on Linux, from an older version: `sudo chown "$USER" apps/web/.env.local`
+- "Permission denied" for `apps/web/.env.local` on Linux: an older version made the file as root, or you cloned with `sudo`, so the folder is root's. In the `lingos` folder: `sudo chown -R "$USER" .`
 
 Your cards and answers are in your browser or phone, not on the server. Save them with a backup file from Settings. The rest of this page is about the server's content and settings.
 
@@ -76,7 +76,7 @@ docker compose logs --tail 50 web
 
 ## Update
 
-If you installed LingOS before this page existed, run `git pull` once first.
+If `scripts/update.mjs` is not there yet, run `git pull` once first. Do not start LingOS in between: the script then still finds the version that is running, so you can go back to it.
 
 ```bash
 node scripts/update.mjs
