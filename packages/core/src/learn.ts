@@ -12,29 +12,6 @@ export const SCORES: { v: 0 | 1 | 2; t: string }[] = [
   { v: 2, t: "مستقل، با دلیل و پیشنهاد روشن" },
 ];
 
-export function todaySummary(
-  d: { cards: Card[]; exercises: Exercise[]; attempts: Attempt[]; reviews: ReviewEvent[] },
-  now = new Date(),
-) {
-  const due = d.cards.filter((c) => new Date(c.due) <= now);
-  const done = new Set(d.attempts.map((a) => a.exerciseId));
-  const baseDone = new Set(d.attempts.filter((a) => a.kind === "base").map((a) => a.situationId));
-  const exercises = [...d.exercises].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  // A transfer test opens only after its base exercise was answered.
-  const next =
-    exercises.find((e) => e.kind === "transfer" && !done.has(e.id) && baseDone.has(e.situationId)) ??
-    exercises.find((e) => e.kind === "base" && !done.has(e.id));
-  const times = [...d.attempts.map((a) => a.createdAt), ...d.reviews.map((r) => r.reviewedAt)];
-  return {
-    due: due.length,
-    fresh: due.filter((c) => c.fsrs.state === 0).length,
-    learning: due.filter((c) => c.fsrs.state === 1 || c.fsrs.state === 3).length,
-    next,
-    streak: streak(times, now),
-    returning: times.length > 0 && !times.some((t) => dayKey(new Date(t)) === dayKey(now)),
-  };
-}
-
 /** A transfer test less than 20 hours after the base exercise measures short-term memory. */
 export function isTooSoon(exercise: Exercise, attempts: Attempt[], now = new Date()): boolean {
   if (exercise.kind !== "transfer") return false;

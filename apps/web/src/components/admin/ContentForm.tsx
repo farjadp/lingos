@@ -110,7 +110,9 @@ function check(kind: ContentKind, data: Data): Errors {
   }));
 }
 
-export default function ContentForm({ kind, id, version, status, initial }: {
+export default function ContentForm({ kind, id, version, status, initial, titles = [], back }: {
+  /** Words that are already there, to warn about a second copy. */
+  titles?: string[]; back?: string;
   kind: ContentKind; id?: string; version?: number; status: Status; initial?: Data;
 }) {
   const router = useRouter();
@@ -136,7 +138,7 @@ export default function ContentForm({ kind, id, version, status, initial }: {
     setNote("");
   };
 
-  async function save(next: Status) {
+  async function save(next: Status, another = false) {
     setBusy(true);
     setNote("");
     try {
@@ -145,7 +147,12 @@ export default function ContentForm({ kind, id, version, status, initial }: {
         setDirty(false);
         setStrict(false);
         setNote("ذخیره شد.");
-        if (id) router.refresh();
+        if (another) {
+          // The next word is often about the same topic.
+          setData({ ...blank(fields), ...(data.topic ? { topic: data.topic } : {}) });
+          setNote(`«${String(data.headword ?? data.name ?? data.title ?? "مورد")}» ذخیره شد. بعدی را بنویس.`);
+          window.scrollTo(0, 0);
+        } else if (id) router.refresh();
         else router.replace(`/admin/content/${kind}/${r.id}`);
       } else if (r.reason === "invalid") {
         setStrict(true);
@@ -163,11 +170,14 @@ export default function ContentForm({ kind, id, version, status, initial }: {
     if (!id || !confirm("حذف شود؟ از تاریخچه می‌توانی برش گردانی.")) return;
     setBusy(true);
     await deleteAction(id);
-    router.replace(`/admin/content/${kind}`);
+    router.replace(back ?? `/admin/content/${kind}`);
   }
+
+  const twin = !id && kind === "word" && titles.includes(String(data.headword ?? "").trim().toLowerCase());
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); save(status); }} className="section-sm">
+      {twin && <p className="notice small" role="alert">این کلمه از قبل در واژه‌نامه هست. اگر معنی دیگری دارد ادامه بده.</p>}
       <Fields fields={fields} data={data} path="" errors={errors} onChange={change} />
       {kind === "deck" && (
         <CsvImport
@@ -186,6 +196,7 @@ export default function ContentForm({ kind, id, version, status, initial }: {
             <>
               <button type="button" className="btn" disabled={busy} onClick={() => save("published")}>انتشار</button>
               <button className="btn ghost" disabled={busy}>ذخیرهٔ پیش‌نویس</button>
+              {!id && <button type="button" className="btn ghost" disabled={busy} onClick={() => save("published", true)}>انتشار و بعدی</button>}
             </>
           )}
           {id && <button type="button" className="btn quiet danger" disabled={busy} onClick={remove}>حذف</button>}

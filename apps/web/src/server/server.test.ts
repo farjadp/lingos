@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getAiSettings, listModels, PER_MINUTE, runAi, saveAiSettings, testModel, usageToday, type AiSettings } from "./ai";
 import { accessKeyValid, hashPassword, login, logout, MAX_PER_CLIENT, sessionValid } from "./auth-core";
 import {
-  deleteContent, exportContent, getContent, importContent, listAudit, listContent, publishedBundle,
+  bulkContent, deleteContent, exportContent, getContent, importContent, listAudit, listContent, listHistory, publishedBundle,
   restoreAudit, saveContent, type SaveResult,
 } from "./content";
 import { openDatabase, type Database } from "./db";
@@ -35,7 +35,7 @@ describe("content", () => {
     expect((await publishedBundle(db)).word.some((w) => w.id === a.id)).toBe(false);
     good(await saveContent(db, { id: a.id, kind: "word", data: word, status: "published", version: 1 }));
     expect((await publishedBundle(db)).word.some((w) => w.id === a.id)).toBe(true);
-    expect(await listContent(db, "word", "DRAFT-only")).toHaveLength(1);
+    expect((await listContent(db, "word", { search: "DRAFT-only" })).total).toBe(1);
   });
   it("names the bad field and writes nothing", async () => {
     const r = await saveContent(db, { kind: "word", data: { ...word, fa: [] }, status: "draft" });
@@ -65,6 +65,24 @@ describe("content", () => {
     expect(a.can_restore).toBe(true);
     good(await restoreAudit(db, a.id));
     expect((await getContent(db, "p-sam"))?.status).toBe("published");
+  });
+  it("pages a long list, puts title matches first, and changes many at once", async () => {
+    const items = Array.from({ length: 120 }, (_, i) => ({ id: `bulk-${i}`, kind: "word", status: "draft",
+      data: { ...DEFAULT_CONTENT.word[0], topic: undefined, headword: `bulk${i}`, example: i === 119 ? "x" : "see bulk119" } }));
+    const file = { ...(await exportContent(db)), items };
+    await importContent(db, JSON.stringify(file), true);
+    const first = await listContent(db, "word", { status: "draft", search: "bulk" });
+    expect([first.rows.length, first.total]).toEqual([50, 120]);
+    expect((await listContent(db, "word", { search: "bulk", page: 3 })).rows).toHaveLength(20);
+    expect((await listContent(db, "word", { search: "bulk119" })).rows[0].title).toBe("bulk119");
+    const [h] = await listHistory(db);
+    expect([h.action, h.n, h.can_restore]).toEqual(["import", 120, false]);
+    expect((await listHistory(db, { group: h.id })).length).toBe(50);
+    expect(await bulkContent(db, "word", ["bulk-1", "bulk-2", "p-sam"], { topic: "جلسه" })).toBe(2);
+    expect((await listContent(db, "word", { topic: "جلسه" })).total).toBe(2);
+    expect(await bulkContent(db, "word", ["bulk-1", "bulk-2"], { status: "published" })).toBe(2);
+    expect(await bulkContent(db, "word", ["bulk-1", "bulk-2"], { status: "published" })).toBe(0);
+    for (const i of items) await deleteContent(db, i.id);
   });
   it("exports, reports a dry run, and imports all or nothing", async () => {
     const file = await exportContent(db);
@@ -130,7 +148,7 @@ describe("ai", () => {
   let answer: { status: number; text: string } = { status: 200, text: '{"ok":true}' };
   const settings = (provider: Provider, dailyLimit = 1000): AiSettings => {
     const s = { provider, model: "m-1" };
-    return { enabled: true, chat: s, analysis: s, vision: s, dailyLimit };
+    return { enabled: true, chat: s, analysis: s, vision: s, voice: { provider, model: "" }, dailyLimit };
   };
   beforeAll(async () => {
     mock = createServer((req, res) => {
@@ -141,12 +159,13 @@ describe("ai", () => {
         res.writeHead(answer.status, { "content-type": "application/json" });
         const url = req.url!;
         if (answer.status !== 200) res.end('{"error":{"message":"secret account detail"}}');
-        else if (url === "/openai/models") res.end('{"data":[{"id":"m-2"},{"id":"m-1"}]}');
+        else if (url === "/openai/models") res.end('{"data":[{"id":"m-2"},{"id":"m-1"},{"id":"gpt-4o-transcribe"},{"id":"gpt-transcribe"}]}');
         else if (url.startsWith("/gemini/models?"))
-          res.end('{"models":[{"name":"models/g-1","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}');
+          res.end('{"models":[{"name":"models/gemini-4-pro","supportedGenerationMethods":["generateContent"]},{"name":"models/embed","supportedGenerationMethods":["embedContent"]}]}');
         else if (url.startsWith("/anthropic/v1/models")) res.end('{"data":[{"id":"c-1","type":"model"}],"has_more":false}');
         else if (url.startsWith("/anthropic"))
           res.end(JSON.stringify({ type: "message", role: "assistant", stop_reason: stop, content: [{ type: "thinking", thinking: "", signature: "x" }, { type: "text", text: answer.text }], usage: { input_tokens: 7, output_tokens: 3 } }));
+        else if (url === "/openai/audio/transcriptions") res.end('{"text":" We need more one week. "}');
         else if (url.startsWith("/openai"))
           res.end(JSON.stringify({ choices: [{ message: { content: answer.text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } }));
         else res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer.text }] } }] }));
@@ -169,8 +188,8 @@ describe("ai", () => {
     await expect(runAi(db, "translate", tr, "c")).rejects.toThrow("روشن نشده");
   });
   it("lists models from the provider and tests them", async () => {
-    expect(await listModels(db, "openai")).toEqual(["m-1", "m-2"]);
-    expect(await listModels(db, "gemini")).toEqual(["g-1"]);
+    expect(await listModels(db, "openai")).toEqual(["gpt-4o-transcribe", "gpt-transcribe", "m-1", "m-2"]);
+    expect(await listModels(db, "gemini")).toEqual(["gemini-4-pro"]);
     expect(await listModels(db, "anthropic")).toEqual(["c-1"]);
     for (const provider of ["openai", "gemini", "anthropic"] as const) {
       expect((await testModel(db, { provider, model: "m-1" })).ms).toBeGreaterThanOrEqual(0);
@@ -192,6 +211,24 @@ describe("ai", () => {
       await runAi(db, "photo", { image: "data:image/jpeg;base64,AAAA", mode: "object" }, `photo-${p}`);
       expect(last.body).toContain(part);
     }
+  });
+  it("turns speech into text, picks the model itself and keeps nothing", async () => {
+    const audio = "data:audio/webm;base64,QUJDRA==";
+    await saveAiSettings(db, settings("anthropic"));
+    expect(await runAi(db, "transcribe", { audio, lang: "en" }, "voice")).toEqual({ text: "We need more one week." });
+    expect(last.url).toBe("/openai/audio/transcriptions");
+    for (const part of ["gpt-transcribe", 'name="languages[]"', 'filename="voice.webm"', "ABCD"]) expect(last.body).toContain(part);
+    await saveAiSettings(db, settings("gemini"));
+    answer = { status: 200, text: '{"text":"سلام"}' };
+    expect((await runAi(db, "transcribe", { audio, lang: "fa" }, "voice")).text).toBe("سلام");
+    expect(last.url).toContain("gemini-4-pro");
+    expect(last.body).toContain("audio/webm");
+    expect(JSON.stringify(await db.query("select * from ai_usage"))).not.toContain("one week");
+  });
+  it("reads settings saved before speech was there", async () => {
+    await saveAiSettings(db, settings("gemini"));
+    await db.query("update settings set value = value - 'voice' where key = 'ai'");
+    expect(await getAiSettings(db)).toMatchObject({ enabled: true, voice: { model: "" } });
   });
   it("gives Claude the learner's side first, and explains a refusal", async () => {
     await saveAiSettings(db, settings("anthropic"));

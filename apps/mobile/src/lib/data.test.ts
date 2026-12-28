@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_CONTENT, newFsrsState, parseBackup, uid, type Attempt } from "@lingos/core";
+import { DEFAULT_CONTENT, newFsrsState, parseBackup, practiceRows, uid, type Attempt } from "@lingos/core";
 import { describe, expect, it } from "vitest";
 import * as data from "./data";
 import { sqliteDriver, type Sql } from "./sqlite-driver";
@@ -124,6 +124,25 @@ describe("mobile data", () => {
     await data.restoreAll(s, parseBackup(JSON.stringify(file)));
     expect(s.all("cards")).toHaveLength(2500);
     expect(parseBackup(JSON.stringify(data.exportAll(s))).data.cards).toEqual(cards);
+  });
+
+  it("keeps a short note and finishes it later as the same situation", async () => {
+    const { s } = await open();
+    const id = await data.keepDraft(s, { text: " زمان کم بود ", context: "جلسه", goal: "" });
+    expect(practiceRows({ situations: s.all("situations"), exercises: [], attempts: [] })[0].state).toBe("draft");
+    await data.capture(s, { text: "زمان کم بود", context: "جلسه", goal: "g", question: "Q?", sample: "", transfer: "" }, id);
+    expect(s.all("situations")).toHaveLength(1);
+    expect(s.all("exercises")[0].situationId).toBe(id);
+  });
+
+  it("remembers known words and the daily number", async () => {
+    const { s, file } = await open();
+    await data.setKnown(s, "w1", true);
+    await data.setKnown(s, "w2", true);
+    await data.setKnown(s, "w1", false);
+    await data.setPerDay(s, 5);
+    const again = (await open(file)).s;
+    expect([data.getKnown(again), data.getPerDay(again)]).toEqual([["w2"], 5]);
   });
 
   it("saves a chat turn as a whole", async () => {

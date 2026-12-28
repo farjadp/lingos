@@ -19,6 +19,7 @@
     "@lingos/core": "*",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "postgres": "^4.4.0",
     "react": "19.3.0",

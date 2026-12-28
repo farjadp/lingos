@@ -36,10 +36,14 @@ export function planSync(
 ): SyncPlan {
   const plan: SyncPlan = { situations: [], exercises: [], decks: [], cards: [], removeExercises: [], removeSituations: [], removeDecks: [], removeCards: [] };
   const hidden = new Set(local.hidden);
+  const byId = <T extends { id: string }>(list: T[]) => new Map(list.map((x) => [x.id, x]));
+  const [situations, decks, cards] = [byId(local.situations), byId(local.decks), byId(local.cards)];
+  const exercises = new Map<string, Exercise[]>();
+  for (const e of local.exercises) exercises.set(e.situationId, [...(exercises.get(e.situationId) ?? []), e]);
 
   content.situation.forEach((s, i) => {
     if (hidden.has(s.id)) return;
-    const old = local.situations.find((x) => x.id === s.id);
+    const old = situations.get(s.id);
     // One millisecond apart keeps the admin's order.
     const createdAt = old?.createdAt ?? new Date(now.getTime() - i).toISOString();
     plan.situations.push({
@@ -58,18 +62,17 @@ export function planSync(
     ];
     plan.exercises.push(...wanted);
     const ids = new Set(wanted.map((e) => e.id));
-    for (const e of local.exercises)
-      if (e.situationId === s.id && !ids.has(e.id)) plan.removeExercises.push(e.id);
+    for (const e of exercises.get(s.id) ?? []) if (!ids.has(e.id)) plan.removeExercises.push(e.id);
   });
 
   for (const d of content.deck) {
     if (hidden.has(d.id)) continue;
-    const old = local.decks.find((x) => x.id === d.id);
+    const old = decks.get(d.id);
     plan.decks.push({ id: d.id, name: d.name, createdAt: old?.createdAt ?? now.toISOString() });
     for (const c of d.cards) {
       const id = `${d.id}:${c.id}`;
       if (hidden.has(id)) continue;
-      const have = local.cards.find((x) => x.id === id);
+      const have = cards.get(id);
       const text = { front: c.front, back: c.back, example: c.example, fa: c.fa };
       if (have) {
         plan.cards.push({ ...have, ...text });
@@ -88,7 +91,7 @@ export function planSync(
   for (const s of local.situations)
     if (s.sourceType === "sample" && !live.has(s.id) && !answered.has(s.id)) {
       plan.removeSituations.push(s.id);
-      for (const e of local.exercises) if (e.situationId === s.id) plan.removeExercises.push(e.id);
+      for (const e of exercises.get(s.id) ?? []) plan.removeExercises.push(e.id);
     }
   const liveCards = new Set(plan.cards.map((c) => c.id));
   const touched = new Set<string>();

@@ -58,7 +58,7 @@ export default function Translate() {
     }>
       <View><H1>چطور بگویم؟</H1><Lead>یک منظور، برای هر آدم یک جمله. فارسی یا انگلیسی بنویس.</Lead></View>
       <Card>
-        <Field label="متن" tall maxLength={1000} value={text} onChangeText={setText} placeholder="می‌خواهم پاستا بخورم" />
+        <Field voice={["fa", "en"]} label="متن" tall maxLength={1000} value={text} onChangeText={setText} placeholder="می‌خواهم پاستا بخورم" />
         <Pick label="به کی می‌گویی؟ (اختیاری)" value={audience} options={AUDIENCES.map((a) => ({ v: a, t: a }))} onChange={(v) => setAudience(v === audience ? "" : v)} />
         <T muted small>متن فقط با زدن دکمهٔ ترجمه فرستاده می‌شود. نام مشتری و اطلاعات محرمانه ننویس.</T>
       </Card>

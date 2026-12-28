@@ -9,6 +9,7 @@ import WordTabs from "@/components/WordTabs";
 import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { useContent } from "@/lib/content";
+import VoiceInput from "@/components/VoiceInput";
 
 type Variant = Pick<IntentContent["variants"][number], "audience" | "en" | "fa" | "why"> & { tone?: string; note?: string };
 
@@ -65,11 +66,11 @@ function Translate() {
       <form className="card" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <div className="field">
           <label className="label" htmlFor="text">متن</label>
-          <textarea id="text" dir="auto" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="می‌خواهم پاستا بخورم" />
+          <VoiceInput area voice={["fa", "en"]} id="text" dir="auto" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="می‌خواهم پاستا بخورم" />
         </div>
         <div className="field">
           <label className="label" htmlFor="aud">به کی می‌گویی؟ (اختیاری)</label>
-          <input id="aud" type="text" list="audiences" maxLength={100} value={audience} onChange={(e) => setAudience(e.target.value)} />
+          <VoiceInput id="aud" list="audiences" maxLength={100} value={audience} onChange={(e) => setAudience(e.target.value)} />
           <datalist id="audiences">{AUDIENCES.map((a) => <option key={a} value={a} />)}</datalist>
         </div>
         <button className="btn" disabled={busy || !text.trim()}>{busy ? "در حال ترجمه…" : "ترجمه با هوش مصنوعی"}</button>

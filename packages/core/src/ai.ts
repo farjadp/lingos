@@ -71,12 +71,24 @@ export const photoReply = z.object({
     .max(12),
 });
 
+/** Languages the learner speaks into the app. */
+export type VoiceLang = "fa" | "en";
+/** Recordings stop by themselves after this. It also keeps the request small. */
+export const MAX_VOICE_SECONDS = 120;
+export const transcribeRequest = z.object({
+  /** A short recording as a data URL. The server turns it into text and keeps nothing. */
+  audio: z.string().regex(/^data:audio\/(webm|mp4|m4a|x-m4a|aac|ogg|wav|mpeg);base64,[A-Za-z0-9+/=]+$/).max(3_000_000),
+  lang: z.enum(["fa", "en"]),
+});
+export const transcribeReply = z.object({ text: z.string().max(10_000) });
+
 export const AI_TASKS = {
   chat: { request: chatRequest, reply: chatReply, model: "chat" },
   coach: { request: coachRequest, reply: coachReply, model: "analysis" },
   translate: { request: translateRequest, reply: translateReply, model: "chat" },
   feedback: { request: feedbackRequest, reply: feedbackReply, model: "analysis" },
   photo: { request: photoRequest, reply: photoReply, model: "vision" },
+  transcribe: { request: transcribeRequest, reply: transcribeReply, model: "voice" },
 } as const;
 
 export type AiTask = keyof typeof AI_TASKS;

@@ -3,10 +3,11 @@
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { countRows, dateLabel, fa, parseBackup } from "@lingos/core";
+import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup } from "@lingos/core";
 import AccessKey from "@/components/AccessKey";
 import { exportAll, restoreAll, wipeAll } from "@/lib/backup";
 import { showHiddenAgain } from "@/lib/content";
+import { getPerDay, setPerDay } from "@/lib/plan";
 
 export default function Settings() {
   const counts = useLiveQuery(async () => ({
@@ -17,6 +18,7 @@ export default function Settings() {
     errors: await db.errors.count(),
     chats: await db.chats.count(),
     hidden: ((await db.meta.get("hidden"))?.value as string[] | undefined)?.length ?? 0,
+    perDay: await getPerDay(),
     lastExport: (await db.meta.get("lastExport"))?.value as string | undefined,
   }));
   const file = useRef<HTMLInputElement>(null);
@@ -69,6 +71,16 @@ export default function Settings() {
         کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط در همین مرورگر ذخیره می‌شوند. متن یا عکس فقط
         وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.
       </p>
+
+      <section className="card">
+        <h2>اندازهٔ هر روز</h2>
+        <p className="muted">روزی چند واژه و کارت تازه ببینی؟ کارت‌های قبلی همیشه سر وقت می‌آیند، پس عدد بزرگ یعنی مرور بیشتر در هفته‌های بعد.</p>
+        <div className="chips" role="group" aria-label="تعداد تازه در روز">
+          {NEW_PER_DAY_OPTIONS.map((n) => (
+            <button key={n} type="button" className="chip" aria-pressed={n === counts.perDay} onClick={() => setPerDay(n)}>{fa(n)}</button>
+          ))}
+        </div>
+      </section>
 
       <div className="notice small">
         اگر دادهٔ سایت را در مرورگر پاک کنی، کارت‌ها و تاریخچه هم پاک می‌شوند. پیش از

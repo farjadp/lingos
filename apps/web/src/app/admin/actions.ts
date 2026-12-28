@@ -10,7 +10,7 @@ import {
 import { clientAddress, COOKIE, requireAdmin, setSession } from "@/server/auth";
 import { login, logout } from "@/server/auth-core";
 import {
-  deleteContent, importContent, restoreAudit, saveContent, type ImportReport, type SaveResult, type Status,
+  bulkContent, deleteContent, importContent, restoreAudit, saveContent, type ImportReport, type SaveResult, type Status,
 } from "@/server/content";
 import { getDb } from "@/server/db";
 import {
@@ -50,6 +50,16 @@ export async function saveAction(input: {
 export async function deleteAction(id: string) {
   const db = await requireAdmin();
   return deleteContent(db, String(id));
+}
+
+export async function bulkAction(kind: string, ids: string[], change: { status: Status } | { topic: string }) {
+  const db = await requireAdmin();
+  if (!isContentKind(kind) || !Array.isArray(ids) || ids.length > 500) return 0;
+  if ("status" in change && !["draft", "published"].includes(change.status)) return 0;
+  const clean = "status" in change ? { status: change.status } : { topic: String(change.topic).slice(0, 60) };
+  const n = await bulkContent(db, kind, ids.map(String), clean);
+  refresh();
+  return n;
 }
 
 export async function restoreAction(auditId: number): Promise<SaveResult> {
@@ -127,7 +137,7 @@ export async function testAction(provider: Provider, model: string): Promise<Out
 export async function saveAiAction(value: AiSettings): Promise<Outcome<null>> {
   const db = await requireAdmin();
   const p = aiSettingsSchema.safeParse(value);
-  const models = [value?.chat, value?.analysis, value?.vision].map((s) => String(s?.model ?? "").trim());
+  const models = [value?.chat, value?.analysis, value?.vision, value?.voice].map((s) => String(s?.model ?? "").trim());
   // A key pasted as a model name would be saved as plain text and shown in the panel.
   if (models.some((m) => /^(sk-|AIza|AQ\.)/.test(m) || m.length > 120))
     return { ok: false, message: "در «نام مدل» کلید گذاشته‌ای. ذخیره نشد. کلید را در بخش «کلیدها» در بالای همین صفحه وارد کن." };

@@ -32,6 +32,10 @@ Personal English practice for a Persian speaker, built around real work moments.
 - Persian UI, right to left, "تو", short verbs. No empty praise, no guilt for missed days. Errors are about the sentence, not the person.
 - English text sets its own direction (`En` component).
 - Red `#FC2A00` only for the mark and active recording. Buttons use `#BD2300`. Ink `#080808`, paper `#F6F5F2`. 8px spacing.
+- Every list is short: 20 rows, search, filters, then "more". The home screen says what to do today and shows the next seven days. A thousand items must not make a longer day.
+- Icons come from Lucide only. Charts use one green ramp (`#7DB894`, `#46895F`, `#1D5B34`), each with its numbers in text.
+- Movement is short and is off when the device asks for less motion.
+- Every field for words has a microphone, except spelling practice, addresses and keys. The learner sees the text before anything is sent.
 - Study screens are light, conversation screens are dark.
 
 ## Plan

@@ -1,6 +1,6 @@
 import type { Provider } from "@/server/keys";
 
-export type Slot = "chat" | "analysis" | "vision";
+export type Slot = "chat" | "analysis" | "vision" | "voice";
 
 /**
  * Picks a strong model from the service's own live list, so a newer version wins with no code change.
@@ -14,6 +14,7 @@ const FAMILY: Record<Provider, { id: RegExp; familyFirst: boolean; order: string
 };
 
 export function bestModel(p: Provider, slot: Slot, ids: string[]): string {
+  if (slot === "voice" && p === "openai") return voiceModels(p, ids)[0] ?? "";
   const { id: pattern, familyFirst, order } = FAMILY[p];
   const wanted = slot === "chat" ? [order[1], order[0], ...order.slice(2)] : order;
   const known = ids.flatMap((id) => {
@@ -28,5 +29,12 @@ export function bestModel(p: Provider, slot: Slot, ids: string[]): string {
 
 /** Models that cannot do these jobs (sound, pictures, search) and dated copies only make the list long. */
 const OTHER_JOB = /embed|tts|audio|realtime|live|transcri|whisper|image|dall-e|moderation|sora|veo|search|research|codex|robotics|computer|instruct|babbage|davinci|aqa|banana|lyria|-\d{4}-\d{2}-\d{2}$/;
+/** Speech to text at OpenAI: the plain family first, the newest of it, then small and old ones. Gemini hears with its normal models. */
+export function voiceModels(p: Provider, ids: string[]): string[] {
+  if (p !== "openai") return p === "gemini" ? textModels(ids) : [];
+  const rank = (id: string) => (id === "gpt-transcribe" || /^gpt-\d+(\.\d+)?-transcribe$/.test(id) ? 0 : id === "gpt-4o-transcribe" ? 1 : /mini/.test(id) ? 2 : 3);
+  return ids.filter((id) => /transcribe|^whisper/.test(id) && !/diarize|realtime|live|-\d{4}-\d{2}-\d{2}$/.test(id))
+    .sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, "en", { numeric: true }));
+}
 export const textModels = (ids: string[]) =>
   ids.filter((id) => !OTHER_JOB.test(id)).sort((a, b) => b.localeCompare(a, "en", { numeric: true }));

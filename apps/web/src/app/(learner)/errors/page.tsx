@@ -4,8 +4,10 @@ import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, type ErrorOccurrence } from "@/lib/db";
 import { addCard, ensureDeck } from "@/lib/cards";
-import { dateLabel, fa, uid } from "@lingos/core";
+import { dateLabel, fa, matches, ROWS, uid } from "@lingos/core";
 import En from "@/components/En";
+import { Chips, Fold, More, Search } from "@/components/List";
+import VoiceInput from "@/components/VoiceInput";
 
 export default function Errors() {
   const data = useLiveQuery(async () => ({
@@ -15,14 +17,21 @@ export default function Errors() {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+  const [by, setBy] = useState<"often" | "new">("often");
+  const [rows, setRows] = useState(ROWS);
+  const [open, setOpen] = useState("");
+  const [all, setAll] = useState("");
   const [nw, setNw] = useState({ title: "", reason: "", original: "", corrected: "" });
 
   if (!data) return null;
-  const sorted = [...data.errors].sort(
-    (a, b) =>
-      data.occ.filter((o) => o.errorId === b.id).length -
-      data.occ.filter((o) => o.errorId === a.id).length,
-  );
+  const occ = new Map<string, ErrorOccurrence[]>();
+  for (const o of [...data.occ].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) occ.set(o.errorId, [...(occ.get(o.errorId) ?? []), o]);
+  const of = (id: string) => occ.get(id) ?? [];
+  const sorted = data.errors
+    .filter((e) => matches(q, e.title, e.reason, ...of(e.id).flatMap((o) => [o.original, o.corrected])))
+    .sort((a, b) => by === "often" ? of(b.id).length - of(a.id).length
+      : (of(b.id)[0]?.createdAt ?? b.createdAt).localeCompare(of(a.id)[0]?.createdAt ?? a.createdAt));
 
   async function addManual() {
     const title = nw.title.trim();
@@ -74,39 +83,63 @@ export default function Errors() {
       </p>
       {msg && <p className="notice small" role="status">{msg}</p>}
 
-      {sorted.length === 0 && (
+      <details className="card">
+        <summary>ثبت یک خطا</summary>
+        <div className="section-sm">
+        <div className="field">
+          <label className="label" htmlFor="t">نام خطا</label>
+          <VoiceInput id="t" list="known" value={nw.title} onChange={(e) => setNw({ ...nw, title: e.target.value })} placeholder="مثلاً: حذف a/the" />
+          <datalist id="known">
+            {data.errors.map((e) => <option key={e.id} value={e.title} />)}
+          </datalist>
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="r">چرا اشتباه است؟ (اختیاری)</label>
+          <VoiceInput id="r" value={nw.reason} onChange={(e) => setNw({ ...nw, reason: e.target.value })} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="o">جملهٔ اصلی</label>
+          <VoiceInput id="o" className="en" dir="ltr" lang="en" value={nw.original} onChange={(e) => setNw({ ...nw, original: e.target.value })} placeholder="We need more one week." />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="c">صورت درست</label>
+          <VoiceInput id="c" className="en" dir="ltr" lang="en" value={nw.corrected} onChange={(e) => setNw({ ...nw, corrected: e.target.value })} placeholder="We need one more week." />
+        </div>
+        <button className="btn" onClick={addManual} disabled={!nw.title.trim() || !nw.original.trim() || !nw.corrected.trim()}>
+          ثبت خطا
+        </button>
+        </div>
+      </details>
+      {data.errors.length > 5 && <Search id="q" label="جست‌وجو در خطاها" value={q} onChange={(v) => { setQ(v); setRows(ROWS); }} />}
+      {data.errors.length > 5 && <div className="filters"><Chips label="ترتیب" value={by} options={[{ v: "often", t: "پرتکرارترین" }, { v: "new", t: "تازه‌ترین" }]} onChange={setBy} /></div>}
+      {q.trim() && sorted.length === 0 && <div className="card"><p className="nomargin">چیزی پیدا نشد.</p></div>}
+      {data.errors.length === 0 && (
         <div className="card">
           <p className="muted" style={{ margin: 0 }}>
             هنوز خطایی ثبت نکرده‌ای. در پایان هر تمرین می‌توانی خطای تکراری‌ات را نام
-            بگذاری، یا از فرم پایین دستی اضافه کنی.
+            بگذاری، یا از فرم بالا دستی اضافه کنی.
           </p>
         </div>
       )}
 
-      {sorted.map((e) => {
-        const items = data.occ.filter((o) => o.errorId === e.id);
+      {sorted.length > 0 && <ul className="card folds">{sorted.slice(0, rows).map((e) => {
+        const items = of(e.id);
         return (
-          <section className="card" key={e.id}>
-            <div className="row between">
-              <h2 style={{ margin: 0 }}>{e.title}</h2>
-              <div className="row">
-                <span className={`tag ${items.length > 1 ? "red" : ""}`}>
-                  {fa(items.length)} بار
-                </span>
-                <button className="btn quiet danger" onClick={() => removePattern(e.id, items.length)}>
-                  حذف
-                </button>
-              </div>
-            </div>
+          <Fold key={e.id} open={open === e.id} onToggle={() => setOpen(open === e.id ? "" : e.id)} head={
+            <>
+              <span className="line two"><b>{e.title}</b>{items[0] && <En block className="muted small">{items[0].corrected}</En>}</span>
+              <span className={`tag ${items.length > 1 ? "red" : ""}`}>{fa(items.length)} بار</span>
+            </>
+          }>
             {e.reason && <p className="muted">{e.reason}</p>}
             <ul className="list" style={{ marginTop: 16 }}>
-              {items.map((o) => (
+              {items.slice(0, all === e.id ? undefined : 3).map((o) => (
                 <li key={o.id}>
                   <span className="label">{dateLabel(o.createdAt)}</span>
                   <div className="compare">
                     <En block className="quote">{o.original}</En>
                     {editing === o.id ? (
-                      <textarea
+                      <VoiceInput area
                         className="en"
                         dir="ltr"
                         lang="en"
@@ -150,35 +183,15 @@ export default function Errors() {
                 </li>
               ))}
             </ul>
-          </section>
+            <div className="row section-sm">
+              {items.length > 3 && all !== e.id && <button className="btn ghost" onClick={() => setAll(e.id)}>همهٔ {fa(items.length)} نمونه</button>}
+              <button className="btn quiet danger" onClick={() => removePattern(e.id, items.length)}>حذف این خطا</button>
+            </div>
+          </Fold>
         );
-      })}
+      })}</ul>}
+      <More shown={Math.min(rows, sorted.length)} total={sorted.length} onMore={() => setRows(rows + ROWS)} />
 
-      <section className="card">
-        <h2>افزودن دستی</h2>
-        <div className="field">
-          <label className="label" htmlFor="t">نام خطا</label>
-          <input id="t" type="text" list="known" value={nw.title} onChange={(e) => setNw({ ...nw, title: e.target.value })} placeholder="مثلاً: حذف a/the" />
-          <datalist id="known">
-            {data.errors.map((e) => <option key={e.id} value={e.title} />)}
-          </datalist>
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="r">چرا اشتباه است؟ (اختیاری)</label>
-          <input id="r" type="text" value={nw.reason} onChange={(e) => setNw({ ...nw, reason: e.target.value })} />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="o">جملهٔ اصلی</label>
-          <input id="o" type="text" className="en" dir="ltr" lang="en" value={nw.original} onChange={(e) => setNw({ ...nw, original: e.target.value })} placeholder="We need more one week." />
-        </div>
-        <div className="field">
-          <label className="label" htmlFor="c">صورت درست</label>
-          <input id="c" type="text" className="en" dir="ltr" lang="en" value={nw.corrected} onChange={(e) => setNw({ ...nw, corrected: e.target.value })} placeholder="We need one more week." />
-        </div>
-        <button className="btn" onClick={addManual} disabled={!nw.title.trim() || !nw.original.trim() || !nw.corrected.trim()}>
-          ثبت خطا
-        </button>
-      </section>
     </>
   );
 }

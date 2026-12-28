@@ -54,6 +54,8 @@ export const wordSchema = z.object({
   exampleFa: req,
   frequency: z.enum(FREQUENCIES),
   frequencyNote: opt,
+  /** A group the learner can pick, such as "جلسه" or "آشپزخانه". */
+  topic: opt,
   synonyms: z.array(z.object({ word: req, fa: req, difference: req })).default([]),
   related: z.array(z.object({ word: req, fa: req })).default([]),
 });

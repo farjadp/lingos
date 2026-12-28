@@ -16,7 +16,7 @@ export async function startServer(port) {
   const salt = randomBytes(16);
   const hash = `scrypt:${salt.toString("hex")}:${scryptSync(PASSWORD, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 1 << 26 }).toString("hex")}`;
   /** Requests that reached the AI service, and a switch to break it. */
-  const ai = { down: false, seen: [] };
+  const ai = { down: false, seen: [], voice: [] };
   const mock = createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
@@ -26,8 +26,12 @@ export async function startServer(port) {
         if (req.headers.authorization !== `Bearer ${CLAUDE_KEY}`) { res.statusCode = 401; return res.end("{}"); }
         return res.end('{"data":[{"id":"claude-sonnet-5-6","type":"model"},{"id":"claude-opus-5-6","type":"model"},{"id":"claude-opus-5-5","type":"model"}],"has_more":false}');
       }
-      if (req.url === "/models") return res.end('{"data":[{"id":"test-model"},{"id":"gpt-6.2-sol"},{"id":"gpt-6.3-astra"},{"id":"gpt-6-tts"}]}');
+      if (req.url === "/models") return res.end('{"data":[{"id":"test-model"},{"id":"gpt-6.2-sol"},{"id":"gpt-6.3-astra"},{"id":"gpt-6-tts"},{"id":"gpt-transcribe"}]}');
       if (ai.down) { res.statusCode = 500; return res.end("{}"); }
+      if (req.url === "/audio/transcriptions") {
+        ai.voice.push({ type: req.headers["content-type"], size: body.length, model: /gpt-transcribe/.test(body), lang: /name="languages\[\]"\r\n\r\n(\w+)/.exec(body)?.[1] });
+        return res.end('{"text":"We need more one week."}');
+      }
       const system = JSON.parse(body).messages[0].content;
       ai.seen.push(body);
       const reply =

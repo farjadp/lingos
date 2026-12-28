@@ -1,5 +1,5 @@
 import {
-  DEFAULT_CONTENT, makeDump, newFsrsState, nowIso, planSync, reviewCard, TABLES, uid,
+  dayKey, DEFAULT_CONTENT, makeDump, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid,
   type Attempt, type Card, type ContentBundle, type Dump, type Grade,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
@@ -95,15 +95,47 @@ export const removeDeck = (s: Store, id: string) =>
     tx.del("decks", id);
   });
 
+export const getPerDay = (s: Store) => perDayOf(s.get("meta", "newPerDay")?.value);
+export const setPerDay = (s: Store, n: number) => s.mutate((tx) => tx.put("meta", { key: "newPerDay", value: perDayOf(n) }));
+/** Where the learner needs English most. Its exercises come first. */
+export const getFocus = (s: Store) => {
+  const v = s.get("meta", "focus")?.value;
+  return typeof v === "string" ? v : "";
+};
+export const setFocus = (s: Store, context: string) => s.mutate((tx) => tx.put("meta", { key: "focus", value: context }));
+const knownIn = (tx: Pick<Tx, "get">) => {
+  const v = tx.get("meta", "knownWords")?.value;
+  return Array.isArray(v) ? (v as string[]) : [];
+};
+/** Words the learner knew already. They get no card. */
+export const getKnown = (s: Store) => knownIn(s as Pick<Tx, "get">);
+export const setKnown = (s: Store, id: string, known: boolean) =>
+  s.mutate((tx) => {
+    const rest = knownIn(tx).filter((x) => x !== id);
+    tx.put("meta", { key: "knownWords", value: known ? [...rest, id] : rest });
+  });
+export const metNewWords = (s: Store) => s.mutate((tx) => tx.put("meta", { key: "wordsDay", value: dayKey(new Date()) }));
+
+/** One sentence is enough between two meetings. The learner makes an exercise from it later. */
+export const keepDraft = (s: Store, f: { text: string; context: string; goal: string }, draftId?: string) =>
+  s.mutate((tx) => {
+    const id = draftId ?? uid();
+    tx.put("situations", {
+      id, text: f.text.trim(), context: f.context, goal: f.goal.trim(), sourceType: "manual",
+      createdAt: tx.get("situations", id)?.createdAt ?? nowIso(),
+    });
+    return id;
+  });
+
 export const capture = (s: Store, f: {
   text: string; context: string; goal: string; question: string; sample: string; transfer: string;
-}) =>
+}, draftId?: string) =>
   s.mutate((tx) => {
-    const situationId = uid();
+    const situationId = draftId ?? uid();
     const id = uid();
     const createdAt = nowIso();
     const goal = f.goal.trim();
-    tx.put("situations", { id: situationId, text: f.text.trim(), context: f.context, goal, sourceType: "manual", createdAt });
+    tx.put("situations", { id: situationId, text: f.text.trim(), context: f.context, goal, sourceType: "manual", createdAt: tx.get("situations", situationId)?.createdAt ?? createdAt });
     tx.put("exercises", {
       id, situationId, kind: "base", question: f.question.trim(), goal, sample: f.sample.trim() || undefined, version: 1, createdAt,
     });

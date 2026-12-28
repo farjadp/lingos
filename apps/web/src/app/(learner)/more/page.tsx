@@ -1,19 +1,20 @@
+import { ChartColumn, Library, Settings, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 const LINKS = [
-  { href: "/decks", label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },
-  { href: "/errors", label: "دفتر خطاها", about: "خطاهایی که تکرار می‌شوند" },
-  { href: "/insights", label: "پیشرفت", about: "پاسخ مستقل در موقعیت تازه" },
-  { href: "/settings", label: "تنظیمات و داده", about: "پشتیبان، کلید دسترسی، پاک کردن" },
+  { href: "/decks", Icon: Library, label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },
+  { href: "/errors", Icon: TriangleAlert, label: "دفتر خطاها", about: "خطاهایی که تکرار می‌شوند" },
+  { href: "/insights", Icon: ChartColumn, label: "پیشرفت", about: "نمودار مرورها، کارت‌ها و پاسخ‌های مستقل" },
+  { href: "/settings", Icon: Settings, label: "تنظیمات و داده", about: "پشتیبان، کلید دسترسی، پاک کردن" },
 ];
 
 export default function More() {
   return (
     <>
       <h1>بیشتر</h1>
-      <ul className="card list section-sm">
+      <ul className="card folds links section-sm">
         {LINKS.map((l) => (
-          <li key={l.href}><Link href={l.href}><b>{l.label}</b></Link><div className="muted small">{l.about}</div></li>
+          <li key={l.href} className="fold"><Link className="fold-head" href={l.href}><span className="badge"><l.Icon size={20} aria-hidden /></span><span className="grow"><b>{l.label}</b><span className="muted small">{l.about}</span></span></Link></li>
         ))}
       </ul>
     </>

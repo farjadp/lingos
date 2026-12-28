@@ -65,6 +65,7 @@ export const FIELDS: Record<ContentKind, Field[]> = {
     { name: "example", label: "مثال", type: "text", en: true },
     { name: "exampleFa", label: "ترجمهٔ مثال", type: "text" },
     { name: "frequency", label: "چقدر شنیده می‌شود؟", type: "select", options: FREQUENCY_FA },
+    { name: "topic", label: "موضوع", type: "text", optional: true, help: "مثل: جلسه، پروژه، خانه. زبان‌آموز با آن فیلتر می‌کند." },
     { name: "frequencyNote", label: "کجا بیشتر شنیده می‌شود؟", type: "text", optional: true },
     {
       name: "synonyms", label: "کلمه‌های نزدیک", type: "list", one: "کلمه",

@@ -2,6 +2,7 @@
 
 import { nowIso, uid, type AiReply, type ChatMessage, type Published } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
+import { Mic, Square } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -10,7 +11,8 @@ import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { db } from "@/lib/db";
 import { usePartners } from "@/lib/partners";
-import { canListen, canSpeak, listen, speak } from "@/lib/speech";
+import { canSpeak, speak } from "@/lib/speech";
+import { canVoice, useVoice } from "@/lib/voice";
 
 function Conversation({ partner, chatId }: { partner: Published<"partner">; chatId: string | null }) {
   const router = useRouter();
@@ -24,39 +26,25 @@ function Conversation({ partner, chatId }: { partner: Published<"partner">; chat
   const [busy, setBusy] = useState<"" | "send" | "coach">("");
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [on, setOn] = useState(false);
+  const voice = useVoice(text, setText, partner.accent);
+  const on = voice.state !== "";
   const [coach, setCoach] = useState<AiReply<"coach"> | null>(null);
-  const stop = useRef<(() => void) | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const count = data?.saved.length ?? 0;
 
   useEffect(() => {
     if (count > 0) end.current?.scrollIntoView({ block: "nearest" });
   }, [count]);
-  useEffect(() => () => stop.current?.(), []);
 
   if (!data) return null;
   const opener: ChatMessage = { id: "opener", chatId: "", role: "partner", text: partner.opener, createdAt: "" };
   const messages = data.saved.length ? data.saved : [opener];
   const mine = data.saved.filter((m) => m.role === "user").length;
 
-  function record() {
-    if (on) return stop.current?.();
-    setError("");
-    setOn(true);
-    const before = text.trim() ? `${text.trim()} ` : "";
-    stop.current = listen(partner.accent, {
-      text: (t) => setText(before + t),
-      error: setError,
-      end: () => setOn(false),
-    });
-  }
-
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const message = text.trim();
-    if (!message || busy) return;
-    stop.current?.();
+    if (!message || busy || on) return;
     setBusy("send");
     setError("");
     try {
@@ -126,25 +114,28 @@ function Conversation({ partner, chatId }: { partner: Published<"partner">; chat
         {busy === "send" && <li className="partner small">در حال نوشتن…</li>}
       </ol>
       <div ref={end} />
-      <form onSubmit={send}>
+      <form onSubmit={send} className="say">
         <label className="label" htmlFor="say">جواب تو</label>
         <textarea id="say" className="en" dir="ltr" lang="en" maxLength={2000} value={text} readOnly={on}
           onChange={(e) => setText(e.target.value)} placeholder="Write or record, then check the text before you send it." />
         <div className="row section-sm">
           <button className="btn" disabled={!text.trim() || !!busy || on}>ارسال</button>
-          {canListen() && (
-            <button type="button" className={`btn ghost ${on ? "recording" : ""}`} aria-pressed={on} onClick={record}>
-              {on ? "پایان ضبط" : "حرف بزن"}
+          {canVoice() && (
+            <button type="button" className={`btn ghost ${voice.state === "on" ? "recording" : ""}`} aria-pressed={voice.state === "on"} disabled={voice.state === "busy"} onClick={() => voice.start("en")}>
+              {voice.state === "on" ? <Square size={16} fill="currentColor" aria-hidden /> : <Mic size={20} aria-hidden />}
+              {voice.state === "on" ? "پایان ضبط" : voice.state === "busy" ? "در حال نوشتن…" : "حرف بزن"}
             </button>
           )}
           {mine > 0 && <button type="button" className="btn quiet" disabled={!!busy} onClick={finish}>{busy === "coach" ? "در حال خواندن…" : "نکتهٔ مربی"}</button>}
         </div>
       </form>
+      {voice.error && <p className="error" role="alert">{voice.error}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {msg && <p className="small" role="status">{msg}</p>}
       <p className="small">
-        {canListen()
-          ? "هنگام ضبط، صدای تو را سرویس خود مرورگر به متن تبدیل می‌کند و ممکن است برای شرکت سازندهٔ مرورگر برود. LingOS صدا را ذخیره نمی‌کند."
+        {canVoice()
+          ? voice.live ? "هنگام ضبط، صدای تو را سرویس خود مرورگر به متن تبدیل می‌کند و ممکن است برای شرکت سازندهٔ مرورگر برود. LingOS صدا را ذخیره نمی‌کند."
+            : "صدای تو به سرور خودت می‌رود، با سرویسی که در ادمین انتخاب شده متن می‌شود و ذخیره نمی‌شود."
           : "این مرورگر تبدیل صدا به متن ندارد. می‌توانی بنویسی یا از دیکتهٔ کیبورد استفاده کنی."}
       </p>
       {coach && (

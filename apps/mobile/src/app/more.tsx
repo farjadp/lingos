@@ -1,23 +1,19 @@
 import { router } from "expo-router";
-import { View } from "react-native";
-import { Btn, Card, H1, Screen, T } from "@/ui";
+import { ChartColumn, Library, Settings, TriangleAlert } from "@/icons";
+import { Card, H1, LinkRow, Screen } from "@/ui";
 
 const LINKS = [
-  { href: "/decks", label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },
-  { href: "/errors", label: "دفتر خطاها", about: "خطاهایی که تکرار می‌شوند" },
-  { href: "/insights", label: "پیشرفت", about: "پاسخ مستقل در موقعیت تازه" },
-  { href: "/settings", label: "تنظیمات و داده", about: "سرور، پشتیبان، پاک کردن" },
+  { href: "/decks", Icon: Library, label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },
+  { href: "/errors", Icon: TriangleAlert, label: "دفتر خطاها", about: "خطاهایی که تکرار می‌شوند" },
+  { href: "/insights", Icon: ChartColumn, label: "پیشرفت", about: "نمودار مرورها، کارت‌ها و پاسخ‌های مستقل" },
+  { href: "/settings", Icon: Settings, label: "تنظیمات و داده", about: "سرور، پشتیبان، پاک کردن" },
 ] as const;
 
 export default function More() {
   return (
     <Screen back>
       <H1>بیشتر</H1>
-      {LINKS.map((l) => (
-        <Card key={l.href}>
-          <View style={{ alignItems: "flex-start" }}><Btn kind="quiet" onPress={() => router.push(l.href)}>{l.label}</Btn><T muted small style={{ paddingHorizontal: 8 }}>{l.about}</T></View>
-        </Card>
-      ))}
+      <Card style={{ padding: 0, overflow: "hidden" }}>{LINKS.map((l) => <LinkRow key={l.href} title={l.label} note={l.about} Icon={l.Icon} onPress={() => router.push(l.href)} />)}</Card>
     </Screen>
   );
 }

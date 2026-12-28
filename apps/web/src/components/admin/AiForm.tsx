@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { modelsAction, removeKeyAction, saveAiAction, saveKeyAction, testAction } from "@/app/admin/actions";
 import type { AiSettings } from "@/server/ai";
 import type { KeyState, Provider } from "@/server/keys";
-import { bestModel, textModels } from "./models";
+import { bestModel, textModels, voiceModels } from "./models";
 
 const SERVICES: { id: Provider; label: string; get: string }[] = [
   { id: "openai", label: "OpenAI", get: "https://platform.openai.com/api-keys" },
@@ -17,6 +17,7 @@ const SLOTS = [
   { key: "chat", label: "گفت‌وگو و ترجمه", about: "پیشنهاد ما قوی است، ولی سریع‌تر جواب می‌دهد." },
   { key: "analysis", label: "بازخورد و نکتهٔ مربی", about: "پیشنهاد ما قوی‌ترین مدل پایدار این سرویس است." },
   { key: "vision", label: "خواندن عکس", about: "پیشنهاد ما قوی‌ترین مدل پایدار این سرویس است. مدل باید تصویر بفهمد." },
+  { key: "voice", label: "تبدیل صدا به متن", about: "برای ضبط صدا در موبایل، و مرورگرهایی که خودشان این کار را نمی‌کنند. اگر خالی باشد، برنامه خودش بهترین را انتخاب می‌کند." },
 ] as const;
 
 export default function AiForm({ initial, initialKeys, accessKey }: {
@@ -44,9 +45,9 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
   function gotModels(p: Provider, ids: string[]) {
     setModels((m) => ({ ...m, [p]: ids }));
     setS((x) => {
-      const fill = (slot: "chat" | "analysis" | "vision") =>
+      const fill = (slot: "chat" | "analysis" | "vision" | "voice") =>
         x[slot].provider === p && !x[slot].model ? { ...x[slot], model: bestModel(p, slot, ids) } : x[slot];
-      return { ...x, chat: fill("chat"), analysis: fill("analysis"), vision: fill("vision") };
+      return { ...x, chat: fill("chat"), analysis: fill("analysis"), vision: fill("vision"), voice: fill("voice") };
     });
   }
   useEffect(() => {
@@ -75,7 +76,7 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
               // Uses still waiting for a key move to the service that has one now.
               setS((x) => {
                 const move = (v: typeof x.chat) => (usable(keys[v.provider]) || v.provider === p ? v : { provider: p, model: "" });
-                return { ...x, chat: move(x.chat), analysis: move(x.analysis), vision: move(x.vision) };
+                return { ...x, chat: move(x.chat), analysis: move(x.analysis), vision: move(x.vision), voice: p === "anthropic" ? x.voice : move(x.voice) };
               });
               gotModels(p, r.value.models);
               return `کلید ذخیره شد${r.value.note ? `، ${r.value.note}` : `. ${found(r.value.models.length)}`}`;
@@ -133,7 +134,7 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
       {SLOTS.map(({ key, label, about }) => {
         const v = s[key];
         const best = bestModel(v.provider, key, models[v.provider] ?? []);
-        const rest = textModels(models[v.provider] ?? []).filter((m) => m !== best && m !== v.model);
+        const rest = (key === "voice" ? voiceModels(v.provider, models[v.provider] ?? []) : textModels(models[v.provider] ?? [])).filter((m) => m !== best && m !== v.model);
         const set = (patch: Partial<typeof v>) => setS({ ...s, [key]: { ...v, ...patch } });
         return (
           <fieldset key={key} className="card">
@@ -146,7 +147,7 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
                   const provider = e.target.value as Provider;
                   set({ provider, model: bestModel(provider, key, models[provider] ?? []) });
                 }}>
-                  {SERVICES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  {SERVICES.filter((x) => key !== "voice" || x.id !== "anthropic").map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
                 </select>
               </div>
               <div>
@@ -166,10 +167,10 @@ export default function AiForm({ initial, initialKeys, accessKey }: {
             </div>
             {!usable(keys[v.provider]) && <p className="small">اول کلید این سرویس را در بخش «کلیدها» در بالای صفحه ذخیره کن.</p>}
             <div className="row section-sm">
-              <button type="button" className="btn quiet" disabled={!!busy || !v.model || !usable(keys[v.provider])} onClick={() => run(key, async () => {
+              {key !== "voice" && <button type="button" className="btn quiet" disabled={!!busy || !v.model || !usable(keys[v.provider])} onClick={() => run(key, async () => {
                 const r = await testAction(v.provider, v.model);
                 return r.ok ? `وصل شد. ${fa(r.value.ms)} میلی‌ثانیه.` : r.message;
-              })}>آزمایش اتصال</button>
+              })}>آزمایش اتصال</button>}
               <span className="small" role="status">{busy === key ? "در حال آزمایش…" : notes[key]}</span>
             </div>
           </fieldset>

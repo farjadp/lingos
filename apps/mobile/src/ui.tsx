@@ -1,3 +1,4 @@
+import { fa, ROWS, type VoiceLang } from "@lingos/core";
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
@@ -6,7 +7,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { ChevronDown, Volume2, type LucideIcon } from "./icons";
 import { speak } from "./lib/device";
+import { Mic, QUIET, type MicState } from "./mic";
+import { Rise } from "./motion";
 
 export const C = {
   voice: "#FC2A00", voiceDark: "#BD2300", ink: "#080808", paper: "#F6F5F2", white: "#FFFFFF",
@@ -114,10 +118,10 @@ export const Tag = ({ children, tone }: { children: ReactNode; tone?: "ok" | "re
   </View>
 );
 
-export function Btn({ children, onPress, kind = "main", disabled, danger, wide, live, label }: {
+export function Btn({ children, onPress, kind = "main", disabled, danger, wide, live, label, Icon }: {
   children: ReactNode; onPress: () => void; kind?: "main" | "ghost" | "quiet"; disabled?: boolean; danger?: boolean; wide?: boolean;
   /** Recording or another live state. */
-  live?: boolean; label?: string;
+  live?: boolean; label?: string; Icon?: LucideIcon;
 }) {
   const dark = useContext(Dark);
   const color = kind === "main" ? C.white : danger ? (dark ? C.warm : C.voiceDark) : dark ? C.white : C.ink;
@@ -127,6 +131,7 @@ export function Btn({ children, onPress, kind = "main", disabled, danger, wide, 
         s.btn, kind === "main" && { backgroundColor: C.voiceDark }, kind === "ghost" && { borderWidth: 2, borderColor: live ? C.voice : color },
         kind === "quiet" && { paddingHorizontal: 8 }, wide && { alignSelf: "stretch" }, pressed && { opacity: 0.7 }, disabled && { opacity: 0.4 },
       ]}>
+      {Icon && <Icon size={20} color={color} />}
       <RNText style={[FA, s.btnText, { color, textAlign: "center" }, kind === "quiet" && { textDecorationLine: "underline" }]}>{children}</RNText>
     </Pressable>
   );
@@ -141,22 +146,36 @@ export function useSettled(step: string) {
   return (fn: () => void) => () => void (Date.now() - at.current > 400 && fn());
 }
 export const Speak = ({ text, rate, children = "شنیدن", accent }: { text: string; rate?: number; children?: string; accent?: Parameters<typeof speak>[1] }) => (
-  <Btn kind="quiet" label={`${children}: ${text}`} onPress={() => speak(text, accent, rate)}>{children}</Btn>
+  <Btn kind="quiet" Icon={Volume2} label={`${children}: ${text}`} onPress={() => speak(text, accent, rate)}>{children}</Btn>
 );
 
-export function Field({ label, note, en, tall, ...p }: TextInputProps & { label: string; note?: string; en?: boolean; tall?: boolean }) {
+/** Every field can be spoken into, except addresses and keys. The learner sees and corrects the text first. */
+export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & { label: string; note?: string; en?: boolean; tall?: boolean; voice?: VoiceLang[] }) {
   const dark = useContext(Dark);
   const [focus, setFocus] = useState(false);
+  const [mic, setMic] = useState<MicState & { lang?: VoiceLang }>(QUIET);
+  const langs = p.secureTextEntry ? [] : voice ?? [en ? "en" as const : "fa" as const];
+  const old = p.value?.trim() ? `${p.value.trim()} ` : "";
   return (
     <View style={{ marginBottom: 16 }}>
       <Label>{label}</Label>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}>
       <TextInput accessibilityLabel={label} multiline={tall} placeholderTextColor={dark ? C.darkMuted : "#77736B"}
-        {...(en ? { autoCorrect: false } : {})} {...p} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+        {...(en ? { autoCorrect: false } : {})} {...p} editable={mic.state === "" && p.editable !== false} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={[
-          s.input, en ? [EN, s.en] : [{ direction: "rtl", writingDirection: "rtl" }, s.text],
+          s.input, { flex: 1, minWidth: 0 }, en ? [EN, s.en] : [{ direction: "rtl", writingDirection: "rtl" }, s.text],
           { color: dark ? C.white : C.ink, backgroundColor: dark ? C.darkCard : C.white, borderColor: focus ? (dark ? C.white : C.ink) : dark ? "#77736B" : "#8B877E" },
           tall && { minHeight: 112, textAlignVertical: "top" },
         ]} />
+      {langs.filter((l) => mic.state === "" || mic.lang === l).map((l) => (
+        <View key={l} style={{ alignItems: "center" }}>
+          <Mic lang={l} color={dark ? C.white : C.ink} onState={(x) => setMic({ ...x, lang: l })} onText={(t) => p.onChangeText?.((old + t).slice(0, p.maxLength ?? undefined))} />
+          {langs.length > 1 && <T muted style={{ fontSize: 12, lineHeight: 16, marginTop: -8 }}>{l === "fa" ? "فارسی" : "EN"}</T>}
+        </View>
+      ))}
+      </View>
+      {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
+      <Problem>{mic.error}</Problem>
       {note && <T muted small>{note}</T>}
     </View>
   );
@@ -183,6 +202,82 @@ export function Pick<V extends string | number>({ label, value, options, onChang
     </View>
   );
 }
+/** Pick one filter, with counts. Empty ones are left out, so no tap ends in an empty list. */
+export function Chips<V extends string>({ label, value, options, onChange }: {
+  label: string; value: V; options: { v: V; t: string; n?: number }[]; onChange: (v: V) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const list = options.filter((o) => o.n !== 0 || o.v === value);
+  if (list.length < 2) return null;
+  // Thirty topics would fill the screen, so the first few are shown with a way to see the rest.
+  const few = all || list.length <= 7 ? list : list.filter((o, i) => i < 6 || o.v === value);
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+      <Row>
+        {few.map((o) => {
+          const on = o.v === value;
+          return (
+            <Pressable key={o.v} accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={() => onChange(o.v)}
+              style={[s.chip, on && { backgroundColor: C.ink, borderColor: C.ink }]}>
+              <T small style={{ color: on ? C.white : C.ink }}>{o.t}{o.n !== undefined ? ` ${fa(o.n)}` : ""}</T>
+            </Pressable>
+          );
+        })}
+        {few.length < list.length && <Btn kind="quiet" onPress={() => setAll(true)}>{fa(list.length - few.length)} تای دیگر</Btn>}
+      </Row>
+    </View>
+  );
+}
+
+/** Short rows. Only a few are drawn at once, however long the list is. */
+export function Rows({ children, total, shown, onMore }: { children: ReactNode; total: number; shown: number; onMore: () => void }) {
+  if (total === 0) return null;
+  return (
+    <>
+      <Card style={{ padding: 0, overflow: "hidden" }}>{children}</Card>
+      {total > shown && (
+        <View>
+          <Btn kind="ghost" onPress={onMore}>{fa(Math.min(ROWS, total - shown))} مورد دیگر</Btn>
+          <T muted small center>{fa(shown)} از {fa(total)}</T>
+        </View>
+      )}
+    </>
+  );
+}
+/** One row that opens in place. */
+export function Fold({ title, note, tag, tone, open, onToggle, children }: {
+  title: string; note?: string; tag?: string; tone?: "ok" | "red"; open: boolean; onToggle: () => void; children: ReactNode;
+}) {
+  const en = isLatin(title);
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: C.line, marginTop: -1 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} aria-expanded={open} onPress={onToggle}
+        style={({ pressed }) => [s.fold, pressed && { backgroundColor: C.paper }]}>
+        <View style={{ flex: 1 }}>
+          <RNText numberOfLines={1} style={[en ? [EN, s.en, s.enBold, { textAlign: "right" }] : [FA, s.text, s.bold], { color: C.ink }]}>{title}</RNText>
+          {!!note && <RNText numberOfLines={1} style={[isLatin(note) ? [EN, s.en, s.enSmall, { textAlign: "right" }] : [FA, s.text, s.small], { color: C.muted }]}>{note}</RNText>}
+        </View>
+        {!!tag && <Tag tone={tone}>{tag}</Tag>}
+        <View style={open && { transform: [{ rotate: "180deg" }] }}><ChevronDown size={20} color={C.muted} /></View>
+      </Pressable>
+      {open && <Rise><View style={{ padding: 16, paddingTop: 4, gap: 8 }}>{children}</View></Rise>}
+    </View>
+  );
+}
+/** A row that opens another screen. */
+export const LinkRow = ({ title, note, Icon, onPress }: { title: string; note: string; Icon: LucideIcon; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
+    style={({ pressed }) => [s.fold, { minHeight: 72, borderTopWidth: 1, borderTopColor: C.line, marginTop: -1 }, pressed && { backgroundColor: C.paper }]}>
+    <View style={s.badge}><Icon size={20} color={C.ink} /></View>
+    <View style={{ flex: 1 }}><T bold>{title}</T><T muted small>{note}</T></View>
+  </Pressable>
+);
+/** Something the learner needs only now and then. Closed at first. */
+export function Extra({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <Card style={{ padding: 0, overflow: "hidden" }}><Fold title={title} open={open} onToggle={() => setOpen(!open)}>{children}</Fold></Card>;
+}
+
 export const Check = ({ on, onChange, children }: { on: boolean; onChange: (v: boolean) => void; children: ReactNode }) => (
   <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: on }} onPress={() => onChange(!on)} style={[s.row, { minHeight: 48, flexShrink: 1 }]}>
     <View style={[s.box, on && { backgroundColor: C.ink }]}>{on && <RNText style={{ color: C.white, fontSize: 16, lineHeight: 20 }}>✓</RNText>}</View>
@@ -209,9 +304,11 @@ const s = StyleSheet.create({
   quote: { backgroundColor: C.paper, borderRadius: 8, padding: 12, marginVertical: 4 },
   notice: { backgroundColor: "#FBE6E0", borderRadius: 8, padding: 12 },
   tag: { backgroundColor: "#ECE9E2", borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
-  btn: { minHeight: 48, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 8, alignItems: "center", justifyContent: "center" },
+  btn: { flexDirection: "row", gap: 8, minHeight: 48, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 8, alignItems: "center", justifyContent: "center" },
   btnText: { fontFamily: "Vazirmatn-Bold", fontSize: 16, lineHeight: 28 },
   input: { minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   chip: { minHeight: 44, justifyContent: "center", borderWidth: 1, borderColor: "#8B877E", borderRadius: 12, paddingHorizontal: 12, backgroundColor: C.white },
+  fold: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  badge: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: C.ink, alignItems: "center", justifyContent: "center" },
 });

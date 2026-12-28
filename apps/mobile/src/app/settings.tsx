@@ -1,10 +1,10 @@
-import { countRows, dateLabel, fa, parseBackup, serverAddress } from "@lingos/core";
+import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup, serverAddress } from "@lingos/core";
 import { useState } from "react";
 import { View } from "react-native";
 import { useApp, useJob, useStore } from "@/lib/app";
-import { exportAll, restoreAll, showHiddenAgain, wipeAll } from "@/lib/data";
+import { exportAll, getPerDay, restoreAll, setPerDay, showHiddenAgain, wipeAll } from "@/lib/data";
 import { ask, openTextFile, shareFile } from "@/lib/device";
-import { Btn, Card, Field, H1, H2, Lead, Mix, Notice, Problem, Row, Screen, T } from "@/ui";
+import { Btn, Card, Field, H1, H2, Lead, Mix, Notice, Pick, Problem, Row, Screen, T } from "@/ui";
 
 function Server() {
   const { connection, connect } = useApp();
@@ -16,7 +16,7 @@ function Server() {
     <Card>
       <H2>سرور تو</H2>
       <T muted small style={{ marginBottom: 8 }}>محتوای تازه، ترجمه، گفت‌وگو و عکس از سروری می‌آید که خودت اجرا کرده‌ای. نشانی و کلید در فایل پشتیبان نمی‌روند.</T>
-      <Field label="نشانی سرور" en autoCapitalize="none" autoComplete="off" keyboardType="url" value={address} onChangeText={setAddress} placeholder="192.168.1.10:3000" />
+      <Field voice={[]} label="نشانی سرور" en autoCapitalize="none" autoComplete="off" keyboardType="url" value={address} onChangeText={setAddress} placeholder="192.168.1.10:3000" />
       <Field label="کلید دسترسی" en secureTextEntry autoCapitalize="none" autoComplete="off" value={key} onChangeText={setKey}
         note={connection?.key ? "یک کلید ذخیره است. فقط برای عوض کردنش بنویس." : "برای هوش مصنوعی لازم است. برای گرفتن محتوا نه."} />
       <Row>
@@ -56,6 +56,12 @@ export default function Settings() {
       <View><H1>تنظیمات و داده</H1><Lead>کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط روی همین گوشی‌اند. متن یا عکس فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.</Lead></View>
       {msg !== "" && <Notice ok>{msg}</Notice>}
       <Problem>{error}</Problem>
+      <Card>
+        <H2>اندازهٔ هر روز</H2>
+        <Pick label="چند واژه و کارت تازه در روز؟" value={getPerDay(s)} options={NEW_PER_DAY_OPTIONS.map((v) => ({ v, t: fa(v) }))}
+          onChange={(v) => run("day", async () => { await setPerDay(s, v); }, "ذخیره نشد. دوباره امتحان کن.")} />
+        <T muted small>کارت‌های قبلی همیشه سر وقت می‌آیند. عدد بزرگ یعنی مرور بیشتر در هفته‌های بعد.</T>
+      </Card>
       <Server />
       <Card>
         <H2>پشتیبان</H2>

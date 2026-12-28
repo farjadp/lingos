@@ -46,13 +46,50 @@ export function validate(kind: ContentKind, data: unknown) {
   };
 }
 
-export const listContent = (db: Database, kind: ContentKind, search = "") =>
-  db.query<ContentRow>(
-    `select ${COLS} from content where kind = $1
+export const PAGE = 50;
+export interface ListOptions {
+  search?: string;
+  status?: Status;
+  /** A topic, or "-" for items without one. */
+  topic?: string;
+  page?: number;
+}
+/** One page, newest first. A match in the title comes before a match inside the text. */
+export async function listContent(db: Database, kind: ContentKind, o: ListOptions = {}) {
+  const rows = await db.query<ContentRow & { total: number }>(
+    `select ${COLS}, count(*) over ()::int as total from content where kind = $1
      and ($2::text = '' or position(lower($2::text) in lower(title || ' ' || data::text)) > 0)
-     order by seq`,
-    [kind, search.trim()],
+     and ($3::text = '' or status = $3::text)
+     and ($4::text = '' or coalesce(data->>'topic', '-') = $4::text)
+     order by ($2::text <> '' and position(lower($2::text) in lower(title)) > 0) desc, seq desc
+     limit $5::int offset $6::int`,
+    [kind, (o.search ?? "").trim(), o.status ?? "", o.topic ?? "", PAGE, (Math.max(1, o.page ?? 1) - 1) * PAGE],
   );
+  return { rows, total: rows[0]?.total ?? 0 };
+}
+
+export const listTopics = async (db: Database) =>
+  (await db.query<{ t: string }>("select distinct data->>'topic' as t from content where kind = 'word' and data->>'topic' is not null order by 1")).map((r) => r.t);
+export const listTitles = async (db: Database, kind: ContentKind) =>
+  (await db.query<{ title: string }>("select title from content where kind = $1", [kind])).map((r) => r.title);
+
+/** One change to many items, all or nothing. Each keeps its own history. Returns how many changed. */
+export const bulkContent = (db: Database, kind: ContentKind, ids: string[], change: { status: Status } | { topic: string }) =>
+  db.tx(async (q) => {
+    const rows = await q<ContentRow>(`select ${COLS} from content where kind = $1 and id = any($2::text[]) for update`, [kind, ids]);
+    let n = 0;
+    for (const r of rows) {
+      const status = "status" in change ? change.status : r.status;
+      const data = "topic" in change ? { ...r.data, topic: change.topic.trim() || undefined } : r.data;
+      if (status === r.status && data.topic === r.data.topic) continue;
+      if (!validate(kind, data).data) continue;
+      await q("update content set status = $2, data = $3::text::jsonb, version = version + 1, updated_at = now() where id = $1", [r.id, status, json(data)]);
+      const action = status === r.status ? "update" : status === "published" ? "publish" : "unpublish";
+      await audit(q, { action, kind, id: r.id, title: r.title, before: { status: r.status, data: r.data } });
+      n++;
+    }
+    return n;
+  });
 
 export async function getContent(db: Database, id: string) {
   return (await db.query<ContentRow>(`select ${COLS} from content where id = $1`, [id]))[0] ?? null;
@@ -139,6 +176,18 @@ export const listAudit = (db: Database, limit = 100) =>
      (before is not null and item_id is not null) as can_restore
      from audit order by id desc limit $1::int`,
     [limit],
+  );
+
+/** Changes made together, such as an import, are one row. Give `group` to see what is inside it. */
+export const listHistory = (db: Database, o: { group?: number; page?: number } = {}) =>
+  db.query<AuditRow & { n: number; total: number }>(
+    o.group
+      ? `select id::int as id, at, action, kind, item_id, title, before is not null as can_restore, 1 as n, count(*) over ()::int as total
+         from audit where (at, action) = (select at, action from audit where id = $1::int) order by id limit $2::int offset $3::int`
+      : `select max(id)::int as id, at, action, min(kind) as kind, min(item_id) as item_id, min(title) as title,
+         count(*) = 1 and bool_or(before is not null) as can_restore, count(*)::int as n, count(*) over ()::int as total
+         from audit where $1::int = 0 group by at, action order by max(id) desc limit $2::int offset $3::int`,
+    [o.group ?? 0, PAGE, (Math.max(1, o.page ?? 1) - 1) * PAGE],
   );
 
 /** Put back the copy from before a change. Works for edits and for deleted items. */

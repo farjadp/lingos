@@ -101,7 +101,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
   ],
   word: [
     {
-      id: "w-viable", headword: "viable", pos: "adjective", ipa: "/ˈvaɪ.ə.bəl/",
+      id: "w-viable", headword: "viable", topic: "جلسه و زمان‌بندی", pos: "adjective", ipa: "/ˈvaɪ.ə.bəl/",
       fa: ["عملی", "شدنی"], definition: "Likely to work well in practice.",
       example: "Is a September launch still viable?", exampleFa: "آیا عرضه در سپتامبر هنوز عملی است؟",
       frequency: "occasional", frequencyNote: "بیشتر در کار و گزارش",
@@ -112,7 +112,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "viability", fa: "عملی بودن" }],
     },
     {
-      id: "w-feasible", headword: "feasible", pos: "adjective", ipa: "/ˈfiː.zə.bəl/",
+      id: "w-feasible", headword: "feasible", topic: "جلسه و زمان‌بندی", pos: "adjective", ipa: "/ˈfiː.zə.bəl/",
       fa: ["امکان‌پذیر"], definition: "Possible to do with the time and resources you have.",
       example: "Is it feasible to finish this by Friday?", exampleFa: "امکانش هست این را تا جمعه تمام کنیم؟",
       frequency: "occasional", frequencyNote: "بیشتر در برنامه‌ریزی و کار فنی",
@@ -123,7 +123,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "feasibility study", fa: "مطالعهٔ امکان‌سنجی" }],
     },
     {
-      id: "w-postpone", headword: "postpone", pos: "verb", ipa: "/pəˈspoʊn/",
+      id: "w-postpone", headword: "postpone", topic: "جلسه و زمان‌بندی", pos: "verb", ipa: "/pəˈspoʊn/",
       fa: ["عقب انداختن", "به تعویق انداختن"], definition: "To move an event to a later time.",
       example: "We had to postpone the demo until Monday.", exampleFa: "مجبور شدیم دمو را به دوشنبه بیندازیم.",
       frequency: "common",
@@ -134,7 +134,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "reschedule", fa: "زمان تازه تعیین کردن" }],
     },
     {
-      id: "w-push-back", headword: "push back", pos: "phrasal verb", ipa: "/pʊʃ ˈbæk/",
+      id: "w-push-back", headword: "push back", topic: "جلسه و زمان‌بندی", pos: "phrasal verb", ipa: "/pʊʃ ˈbæk/",
       fa: ["عقب انداختن", "مخالفت کردن"], definition: "To move a date later, or to disagree with a request.",
       example: "Could we push the launch back a week?", exampleFa: "می‌شود عرضه را یک هفته عقب بیندازیم؟",
       frequency: "common", frequencyNote: "در محیط کار خیلی رایج",
@@ -142,7 +142,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "pushback", fa: "مخالفت، مقاومت (اسم)" }],
     },
     {
-      id: "w-tight", headword: "tight", pos: "adjective", ipa: "/taɪt/",
+      id: "w-tight", headword: "tight", topic: "جلسه و زمان‌بندی", pos: "adjective", ipa: "/taɪt/",
       fa: ["فشرده", "تنگ"], definition: "With very little time, money or space to spare.",
       example: "The schedule is tight, but we can make it.", exampleFa: "برنامه فشرده است ولی می‌رسیم.",
       frequency: "common",
@@ -150,7 +150,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "tight deadline", fa: "مهلت فشرده" }, { word: "tight budget", fa: "بودجهٔ محدود" }],
     },
     {
-      id: "w-snag", headword: "snag", pos: "noun", ipa: "/snæɡ/",
+      id: "w-snag", headword: "snag", topic: "پروژه", pos: "noun", ipa: "/snæɡ/",
       fa: ["گیر", "مشکل کوچک"], definition: "A small, unexpected problem.",
       example: "We hit a snag with the payment page.", exampleFa: "با صفحهٔ پرداخت به یه گیر خوردیم.",
       frequency: "occasional", frequencyNote: "با هم‌تیمی. برای مشتری issue بهتر است",
@@ -158,7 +158,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "hit a snag", fa: "به مشکل خوردن" }],
     },
     {
-      id: "w-trade-off", headword: "trade-off", pos: "noun", ipa: "/ˈtreɪd.ɒf/",
+      id: "w-trade-off", headword: "trade-off", topic: "پروژه", pos: "noun", ipa: "/ˈtreɪd.ɒf/",
       fa: ["بده‌بستان", "هزینهٔ انتخاب"], definition: "Giving up one thing to get another.",
       example: "The trade-off is speed for quality.", exampleFa: "هزینه‌اش این است که سرعت می‌گیریم و کیفیت می‌دهیم.",
       frequency: "occasional", frequencyNote: "بیشتر در تصمیم‌های کاری و فنی",
@@ -166,7 +166,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "downside", fa: "نکتهٔ منفی" }],
     },
     {
-      id: "w-rollout", headword: "rollout", pos: "noun", ipa: "/ˈroʊl.aʊt/",
+      id: "w-rollout", headword: "rollout", topic: "پروژه", pos: "noun", ipa: "/ˈroʊl.aʊt/",
       fa: ["عرضهٔ مرحله‌ای", "اجرای گسترده"], definition: "Making a new product or system available, often step by step.",
       example: "Let's fix this before the wider rollout.", exampleFa: "این را قبل از عرضهٔ گسترده درست کنیم.",
       frequency: "occasional", frequencyNote: "بیشتر در محصول و نرم‌افزار",
@@ -174,7 +174,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "roll out", fa: "عرضه کردن (فعل)" }, { word: "pilot", fa: "اجرای آزمایشی" }],
     },
     {
-      id: "w-kettle", headword: "kettle", pos: "noun", ipa: "/ˈket.əl/",
+      id: "w-kettle", headword: "kettle", topic: "خانه و آشپزخانه", pos: "noun", ipa: "/ˈket.əl/",
       fa: ["کتری"], definition: "A container with a lid and handle, used for boiling water.",
       example: "Could you put the kettle on?", exampleFa: "می‌شه کتری رو بذاری؟",
       frequency: "common", frequencyNote: "در بریتانیا رایج‌تر از آمریکا",
@@ -182,7 +182,7 @@ export const DEFAULT_CONTENT: ContentBundle = {
       related: [{ word: "teapot", fa: "قوری" }, { word: "boil", fa: "جوشاندن" }],
     },
     {
-      id: "w-carafe", headword: "carafe", pos: "noun", ipa: "/kəˈræf/",
+      id: "w-carafe", headword: "carafe", topic: "خانه و آشپزخانه", pos: "noun", ipa: "/kəˈræf/",
       fa: ["قوری شیشه‌ای", "تنگ"], definition: "A glass container for coffee, water or wine.",
       example: "The carafe is still hot, so be careful.", exampleFa: "قوری شیشه‌ای هنوز داغ است، مراقب باش.",
       frequency: "rare", frequencyNote: "در رستوران و کنار قهوه‌ساز",

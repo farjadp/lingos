@@ -6,9 +6,10 @@ import { Suspense, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, nowIso, uid, type Attempt } from "@/lib/db";
 import { addCard, ensureDeck } from "@/lib/cards";
-import { isTooSoon, SCORES } from "@lingos/core";
+import { isTooSoon, practiceQueue, practiceRows, SCORES } from "@lingos/core";
 import AiFeedback from "@/components/AiFeedback";
 import En from "@/components/En";
+import VoiceInput from "@/components/VoiceInput";
 
 function Run() {
   const id = useSearchParams().get("id") ?? "";
@@ -17,9 +18,12 @@ function Run() {
     if (!exercise) return { exercise: null };
     const situation = await db.situations.get(exercise.situationId);
     const errors = await db.errors.toArray();
-    const attempts = await db.attempts.where("situationId").equals(exercise.situationId).toArray();
-    const tooSoon = isTooSoon(exercise, attempts);
-    return { exercise, situation, errors, tooSoon };
+    const attempts = await db.attempts.toArray();
+    const tooSoon = isTooSoon(exercise, attempts.filter((a) => a.situationId === exercise.situationId));
+    // What comes after this one, so the learner never goes back to a list to continue.
+    const rows = practiceRows({ situations: await db.situations.toArray(), exercises: await db.exercises.toArray(), attempts });
+    const next = practiceQueue(rows).find((r) => r.situation.id !== exercise.situationId)?.next;
+    return { exercise, situation, errors, tooSoon, next };
   }, [id]);
 
   const startedAt = useRef(nowIso());
@@ -153,12 +157,11 @@ function Run() {
           {msg}
         </p>
         <div className="row">
-          <Link className="btn" href="/practice">
-            تمرین بعدی
-          </Link>
-          <Link className="btn ghost" href="/insights">
-            دیدن تاریخچه
-          </Link>
+          {data.next
+            ? <Link className="btn" href={`/practice/run?id=${data.next.id}`}>تمرین بعدی</Link>
+            : <Link className="btn" href="/practice">همهٔ تمرین‌ها</Link>}
+          <Link className="btn ghost" href="/">بس است</Link>
+          <Link className="btn quiet" href="/insights">دیدن تاریخچه</Link>
         </div>
       </div>
     );
@@ -181,7 +184,7 @@ function Run() {
       {!attempt ? (
         <div className="card">
           <label className="label" htmlFor="answer">پاسخ تو</label>
-          <textarea
+          <VoiceInput area
             id="answer"
             className="en"
             dir="ltr"
@@ -312,9 +315,8 @@ function Run() {
               )}
               <div className="field" style={{ marginTop: 16, marginBottom: 0 }}>
                 <label className="label" htmlFor="reason">چرا این امتیاز؟</label>
-                <input
+                <VoiceInput
                   id="reason"
-                  type="text"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="مثلاً: دلیل گفتم ولی پیشنهاد مشخص ندادم."
@@ -327,9 +329,8 @@ function Run() {
             <h3>یک نکته را بهتر کن</h3>
             <div className="field">
               <label className="label" htmlFor="focus">کدام یک نکته را تغییر می‌دهی؟</label>
-              <input
+              <VoiceInput
                 id="focus"
-                type="text"
                 value={focus}
                 onChange={(e) => setFocus(e.target.value)}
                 placeholder="مثلاً: تاریخ جایگزین را هم اضافه می‌کنم."
@@ -337,7 +338,7 @@ function Run() {
             </div>
             <div className="field" style={{ marginBottom: 0 }}>
               <label className="label" htmlFor="rewrite">بازنویسی</label>
-              <textarea
+              <VoiceInput area
                 id="rewrite"
                 className="en"
                 dir="ltr"
@@ -349,13 +350,12 @@ function Run() {
             </div>
           </div>
 
-          <div className="card">
-            <h3>چه چیزی ارزش مرور دارد؟</h3>
+          <details className="card">
+            <summary>برای بعد نگه دار: یک عبارت یا یک خطا (اختیاری)</summary>
             <div className="field">
               <label className="label" htmlFor="phrase">عبارتی که می‌خواهی یادت بماند (اختیاری)</label>
-              <input
+              <VoiceInput
                 id="phrase"
-                type="text"
                 className="en"
                 dir="ltr"
                 lang="en"
@@ -366,9 +366,8 @@ function Run() {
             </div>
             <div className="field">
               <label className="label" htmlFor="errTitle">خطایی که تکرار می‌کنی (اختیاری)</label>
-              <input
+              <VoiceInput
                 id="errTitle"
-                type="text"
                 list="patterns"
                 value={errTitle}
                 onChange={(e) => setErrTitle(e.target.value)}
@@ -385,22 +384,18 @@ function Run() {
             {errTitle.trim() && !data.errors?.some((e) => e.title === errTitle.trim()) && (
               <div className="field">
                 <label className="label" htmlFor="errWhy">چرا اشتباه است؟</label>
-                <input
+                <VoiceInput
                   id="errWhy"
-                  type="text"
                   value={errWhy}
                   onChange={(e) => setErrWhy(e.target.value)}
                 />
               </div>
             )}
+          </details>
+          <div className="dock">
             {fail && <p className="notice" role="alert">{fail}</p>}
-            <button
-              className="btn"
-              onClick={finish}
-              disabled={isTransfer && score === null}
-            >
-              پایان تمرین
-            </button>
+            {isTransfer && score === null && <p className="muted small center">اول به پاسخت امتیاز بده.</p>}
+            <button className="btn wide" onClick={finish} disabled={isTransfer && score === null}>پایان تمرین</button>
           </div>
         </div>
       )}
@@ -408,10 +403,15 @@ function Run() {
   );
 }
 
+/** A new exercise starts clean: nothing typed for the last one stays. */
+function Fresh() {
+  return <Run key={useSearchParams().get("id")} />;
+}
+
 export default function Page() {
   return (
     <Suspense>
-      <Run />
+      <Fresh />
     </Suspense>
   );
 }

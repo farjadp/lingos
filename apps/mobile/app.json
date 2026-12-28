@@ -12,8 +12,7 @@
     "android": {
       "package": "app.lingos.mobile",
       "allowBackup": false,
-      "adaptiveIcon": { "backgroundColor": "#FC2A00", "foregroundImage": "./assets/icon-foreground.png" },
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "adaptiveIcon": { "backgroundColor": "#FC2A00", "foregroundImage": "./assets/icon-foreground.png" }
     },
     "web": { "output": "single", "bundler": "metro", "favicon": "./assets/icon.png" },
     "plugins": [
@@ -28,7 +27,11 @@
       ["expo-image-picker", {
         "cameraPermission": "برای یاد گرفتن اسم چیزها از دوربین عکس می‌گیری. عکس ذخیره نمی‌شود.",
         "photosPermission": "برای انتخاب یک عکس و یاد گرفتن کلمه‌هایش.",
-        "microphonePermission": false
+        "microphonePermission": "به جای نوشتن حرف می‌زنی. صدا فقط برای تبدیل به متن فرستاده می‌شود."
+      }],
+      ["expo-audio", {
+        "microphonePermission": "به جای نوشتن حرف می‌زنی. صدا فقط برای تبدیل به متن فرستاده می‌شود.",
+        "enableBackgroundPlayback": false
       }]
     ]
   }

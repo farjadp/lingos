@@ -1,0 +1,22 @@
+/** The same icon set as the web app. Each icon comes from its own file, so the others stay out of the bundle. */
+export { default as BookOpen } from "lucide-react-native/icons/book-open";
+export { default as Briefcase } from "lucide-react-native/icons/briefcase";
+export { default as Camera } from "lucide-react-native/icons/camera";
+export { default as ChartColumn } from "lucide-react-native/icons/chart-column";
+export { default as Check } from "lucide-react-native/icons/check";
+export { default as ChevronDown } from "lucide-react-native/icons/chevron-down";
+export { default as Flame } from "lucide-react-native/icons/flame";
+export { default as House } from "lucide-react-native/icons/house";
+export { default as Languages } from "lucide-react-native/icons/languages";
+export { default as Layers } from "lucide-react-native/icons/layers";
+export { default as Library } from "lucide-react-native/icons/library";
+export { default as LoaderCircle } from "lucide-react-native/icons/loader-circle";
+export { default as MessagesSquare } from "lucide-react-native/icons/messages-square";
+export { default as Mic } from "lucide-react-native/icons/mic";
+export { default as PencilLine } from "lucide-react-native/icons/pencil-line";
+export { default as Plus } from "lucide-react-native/icons/plus";
+export { default as Settings } from "lucide-react-native/icons/settings";
+export { default as Square } from "lucide-react-native/icons/square";
+export { default as TriangleAlert } from "lucide-react-native/icons/triangle-alert";
+export { default as Volume2 } from "lucide-react-native/icons/volume-2";
+export type { LucideIcon } from "lucide-react-native";

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bumpQuestionVersions, cardsFromCsv, uid, CONTENT_KINDS, CONTENT_SCHEMAS, DEFAULT_CONTENT, fa, makeDump, newFsrsState,
   parseBackup, parseBundle, planSync, previewIntervals, reviewCard, searchWords, streak, type Card,
-  isTooSoon, progress, serverAddress, todaySummary, type Attempt, type Exercise,
+  isTooSoon, progress, serverAddress, type Attempt, type Exercise,
 } from "./index";
 
 const card = (): Card => {
@@ -135,14 +135,6 @@ describe("shared learning rules", () => {
       usedHint: false, usedSample: false, startedAt: createdAt, createdAt, ...extra }) as Attempt;
   const now = new Date("2026-01-10T12:00:00.000Z");
 
-  it("offers a transfer test only after the base answer", () => {
-    const exercises = [ex("b", "base"), ex("t", "transfer")];
-    expect(todaySummary({ cards: [], exercises, attempts: [], reviews: [] }, now).next?.id).toBe("b");
-    const attempts = [at("b", "base", "2026-01-09T12:00:00.000Z")];
-    const s = todaySummary({ cards: [], exercises, attempts, reviews: [] }, now);
-    expect(s.next?.id).toBe("t");
-    expect(s.returning).toBe(true);
-  });
   it("warns when a transfer test is too soon", () => {
     const early = [at("b", "base", "2026-01-10T02:00:00.000Z"), at("b", "base", "2026-01-01T02:00:00.000Z")];
     expect(isTooSoon(ex("t", "transfer"), early, now)).toBe(true);

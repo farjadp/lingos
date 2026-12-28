@@ -78,6 +78,24 @@ function remove(uri: string) {
   }
 }
 
+/** The recording as a data URL. The file on the phone is removed at once. */
+export async function readRecording(uri: string): Promise<string> {
+  if (web) {
+    const b = await (await fetch(uri)).blob();
+    URL.revokeObjectURL(uri);
+    return new Promise((done, fail) => {
+      const r = new FileReader();
+      r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
+      r.onerror = fail;
+      r.readAsDataURL(b);
+    });
+  }
+  const f = new File(uri);
+  const data = await f.base64();
+  remove(uri);
+  return `data:audio/m4a;base64,${data}`;
+}
+
 export async function shareFile(name: string, text: string) {
   if (web) {
     const a = document.createElement("a");

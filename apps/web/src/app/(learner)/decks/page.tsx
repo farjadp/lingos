@@ -6,8 +6,32 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { hide } from "@/lib/content";
 import { db } from "@/lib/db";
 import { addCard, ensureDeck } from "@/lib/cards";
-import { dateLabel, fa } from "@lingos/core";
+import { dateLabel, fa, matches, ROWS, type Card } from "@lingos/core";
 import En from "@/components/En";
+import { Fold, More, Search } from "@/components/List";
+import VoiceInput from "@/components/VoiceInput";
+
+function Cards({ cards, onRemove }: { cards: Card[]; onRemove: (id: string) => void }) {
+  const [rows, setRows] = useState(ROWS);
+  if (cards.length === 0) return <p className="muted section-sm">کارتی نیست.</p>;
+  return (
+    <>
+      <ul className="list section-sm">
+        {cards.slice(0, rows).map((c) => (
+          <li key={c.id}>
+            <div className="row between nowrap">
+              <span className="grow" dir="auto"><b>{c.front}</b></span>
+              <button className="btn quiet danger" aria-label={`حذف کارت ${c.back}`} onClick={() => onRemove(c.id)}>حذف</button>
+            </div>
+            <En block>{c.back}</En>
+            <span className="muted small">{c.fsrs.state === 0 ? "هنوز مرور نشده" : `مرور بعدی: ${dateLabel(c.due)}`}</span>
+          </li>
+        ))}
+      </ul>
+      <More shown={Math.min(rows, cards.length)} total={cards.length} onMore={() => setRows(rows + ROWS)} />
+    </>
+  );
+}
 
 export default function Decks() {
   const data = useLiveQuery(async () => ({
@@ -18,11 +42,15 @@ export default function Decks() {
   const [open, setOpen] = useState<string | null>(null);
   const [form, setForm] = useState({ deckId: "", front: "", back: "", example: "", fa: "" });
   const [msg, setMsg] = useState("");
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState(ROWS);
 
   if (!data) return null;
   const now = new Date().toISOString();
+  const byDeck = new Map<string, Card[]>();
+  for (const c of data.cards) byDeck.set(c.deckId, [...(byDeck.get(c.deckId) ?? []), c]);
   const deckId = form.deckId || data.decks[0]?.id || "";
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: e.target.value });
 
   async function saveCard() {
@@ -62,56 +90,10 @@ export default function Decks() {
       <h1>دسته‌ها</h1>
       <p className="lead">کارت‌هایت را بر اساس موقعیت جدا کن و هر دسته را جداگانه مرور کن.</p>
 
-      {data.decks.map((d) => {
-        const cards = data.cards.filter((c) => c.deckId === d.id);
-        const due = cards.filter((c) => c.due <= now).length;
-        return (
-          <section className="card" key={d.id}>
-            <div className="row between">
-              <h2 style={{ margin: 0 }}>{d.name}</h2>
-              <span className="muted small">
-                {fa(cards.length)} کارت · {fa(due)} آمادهٔ مرور
-              </span>
-            </div>
-            <div className="row" style={{ marginTop: 16 }}>
-              {due > 0 && (
-                <Link className="btn" href={`/review?deck=${d.id}`}>
-                  مرور این دسته
-                </Link>
-              )}
-              <button className="btn ghost" onClick={() => setOpen(open === d.id ? null : d.id)}>
-                {open === d.id ? "بستن کارت‌ها" : "دیدن کارت‌ها"}
-              </button>
-              <button className="btn quiet danger" onClick={() => removeDeck(d.id, cards.length)}>
-                حذف دسته
-              </button>
-            </div>
-            {open === d.id && (
-              <ul className="list" style={{ marginTop: 24 }}>
-                {cards.length === 0 && <li className="muted">این دسته هنوز کارتی ندارد.</li>}
-                {cards.map((c) => (
-                  <li key={c.id}>
-                    <div className="row between">
-                      <b>{c.front}</b>
-                      <button className="btn quiet danger" onClick={() => removeCard(c.id)}>
-                        حذف
-                      </button>
-                    </div>
-                    <En block>{c.back}</En>
-                    <span className="muted small">مرور بعدی: {dateLabel(c.due)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        );
-      })}
-
-      <section className="card">
-        <h2>دستهٔ تازه</h2>
-        <div className="row">
-          <input
-            type="text"
+      <details className="card">
+        <summary>دستهٔ تازه</summary>
+        <div className="row section-sm">
+          <VoiceInput
             style={{ flex: 1, minWidth: 200 }}
             value={deckName}
             onChange={(e) => setDeckName(e.target.value)}
@@ -129,12 +111,12 @@ export default function Decks() {
             ساختن دسته
           </button>
         </div>
-      </section>
+      </details>
 
       {data.decks.length > 0 && (
-        <section className="card">
-          <h2>کارت تازه</h2>
-          <div className="field">
+        <details className="card">
+          <summary>کارت تازه</summary>
+          <div className="field section-sm">
             <label className="label" htmlFor="deck">دسته</label>
             <select id="deck" value={deckId} onChange={set("deckId")}>
               {data.decks.map((d) => (
@@ -144,26 +126,53 @@ export default function Decks() {
           </div>
           <div className="field">
             <label className="label" htmlFor="front">روی کارت (سؤال یا نشانه)</label>
-            <input id="front" type="text" value={form.front} onChange={set("front")} placeholder="محترمانه یک هفته مهلت بخواه" />
+            <VoiceInput id="front" value={form.front} onChange={set("front")} placeholder="محترمانه یک هفته مهلت بخواه" />
           </div>
           <div className="field">
             <label className="label" htmlFor="back">پشت کارت (عبارت هدف)</label>
-            <input id="back" type="text" className="en" dir="ltr" lang="en" value={form.back} onChange={set("back")} placeholder="Could we push it back a week?" />
+            <VoiceInput id="back" className="en" dir="ltr" lang="en" value={form.back} onChange={set("back")} placeholder="Could we push it back a week?" />
           </div>
           <div className="field">
             <label className="label" htmlFor="example">مثال (اختیاری)</label>
-            <input id="example" type="text" className="en" dir="ltr" lang="en" value={form.example} onChange={set("example")} />
+            <VoiceInput id="example" className="en" dir="ltr" lang="en" value={form.example} onChange={set("example")} />
           </div>
           <div className="field">
             <label className="label" htmlFor="fa">معنی یا یادداشت فارسی (اختیاری)</label>
-            <input id="fa" type="text" value={form.fa} onChange={set("fa")} />
+            <VoiceInput id="fa" value={form.fa} onChange={set("fa")} />
           </div>
           {msg && <p className="notice small" role="status">{msg}</p>}
           <button className="btn" onClick={saveCard} disabled={!form.front.trim() || !form.back.trim()}>
             افزودن کارت
           </button>
-        </section>
+        </details>
       )}
+      {data.cards.length > ROWS && <Search id="q" label="جست‌وجو در همهٔ کارت‌ها" value={q} onChange={setQ} />}
+      {q.trim() ? (
+        <ul className="card folds"><li className="fold-body"><Cards key={q} cards={data.cards.filter((c) => matches(q, c.front, c.back, c.fa, c.example))} onRemove={removeCard} /></li></ul>
+      ) : data.decks.length > 0 && (
+        <ul className="card folds">
+          {data.decks.slice(0, rows).map((d) => {
+            const cards = byDeck.get(d.id) ?? [];
+            const due = cards.filter((c) => c.fsrs.state !== 0 && c.due <= now).length;
+            const fresh = cards.filter((c) => c.fsrs.state === 0).length;
+            return (
+              <Fold key={d.id} open={open === d.id} onToggle={() => setOpen(open === d.id ? null : d.id)} head={
+                <span className="line two">
+                  <b>{d.name}</b>
+                  <span className="muted small">{fa(cards.length)} کارت · {fa(due)} آمادهٔ مرور · {fa(fresh)} تازه</span>
+                </span>
+              }>
+                <div className="row">
+                  {due + fresh > 0 && <Link className="btn" href={`/review?deck=${d.id}`}>مرور این دسته</Link>}
+                  <button className="btn quiet danger" onClick={() => removeDeck(d.id, cards.length)}>حذف دسته</button>
+                </div>
+                <Cards cards={cards} onRemove={removeCard} />
+              </Fold>
+            );
+          })}
+        </ul>
+      )}
+      {!q.trim() && <More shown={Math.min(rows, data.decks.length)} total={data.decks.length} onMore={() => setRows(rows + ROWS)} />}
     </>
   );
 }

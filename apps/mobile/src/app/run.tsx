@@ -1,10 +1,10 @@
-import { fa, isTooSoon, nowIso, SCORES, uid, type AiReply, type Attempt, type Exercise } from "@lingos/core";
+import { fa, isTooSoon, nowIso, practiceQueue, practiceRows, SCORES, uid, type AiReply, type Attempt, type Exercise } from "@lingos/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { NOT_SAVED, useAi, useJob, useStore } from "@/lib/app";
 import { finishAttempt, saveFirstAnswer, updateAttempt } from "@/lib/data";
-import { Btn, Card, En, Field, H1, H2, Label, Mix, Notice, Pick, Problem, Quote, Row, Screen, T, Tag, useSettled } from "@/ui";
+import { Btn, Card, En, Extra, Field, H1, H2, Label, Mix, Notice, Pick, Problem, Quote, Row, Screen, T, Tag, useSettled } from "@/ui";
 
 function Feedback({ ex, attempt }: { ex: Exercise; attempt: Attempt }) {
   const s = useStore();
@@ -39,8 +39,13 @@ function Feedback({ ex, attempt }: { ex: Exercise; attempt: Attempt }) {
   );
 }
 
-export default function Run() {
+/** A new exercise starts clean: nothing typed for the last one stays. */
+export default function Page() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  return <Run key={id} id={id} />;
+}
+
+function Run({ id }: { id: string }) {
   const s = useStore();
   const ex = s.get("exercises", id ?? "");
   const [startedAt] = useState(nowIso);
@@ -71,19 +76,25 @@ export default function Run() {
     if (!text) setDone(`${SCORES[0].t}.`);
   }, NOT_SAVED);
 
-  if (done !== null)
+  if (done !== null) {
+    const rows = practiceRows({ situations: s.all("situations"), exercises: s.all("exercises"), attempts: s.all("attempts") });
+    const next = practiceQueue(rows).find((r) => r.situation.id !== ex.situationId)?.next;
     return (
       <Screen back>
         <Card>
           <H1>ثبت شد</H1>
           <T style={{ marginBottom: 16 }}>{done}</T>
           <Row>
-            <Btn onPress={() => router.replace("/practice")}>تمرین بعدی</Btn>
-            <Btn kind="ghost" onPress={() => router.replace("/insights")}>دیدن تاریخچه</Btn>
+            {next
+              ? <Btn onPress={() => router.setParams({ id: next.id })}>تمرین بعدی</Btn>
+              : <Btn onPress={() => router.replace("/practice")}>همهٔ تمرین‌ها</Btn>}
+            <Btn kind="ghost" onPress={() => router.navigate("/")}>بس است</Btn>
+            <Btn kind="quiet" onPress={() => router.replace("/insights")}>دیدن تاریخچه</Btn>
           </Row>
         </Card>
       </Screen>
     );
+  }
 
   const question = (
     <View>
@@ -159,13 +170,12 @@ export default function Run() {
         <Field label="کدام یک نکته را تغییر می‌دهی؟" value={f.focus} onChangeText={set("focus")} placeholder="مثلاً: تاریخ جایگزین را هم اضافه می‌کنم." />
         <Field label="بازنویسی" en tall value={f.rewrite} onChangeText={set("rewrite")} note="پاسخ اول تو دست‌نخورده می‌ماند." />
       </Card>
-      <Card>
-        <H2>چه چیزی ارزش مرور دارد؟</H2>
+      <Extra title="برای بعد نگه دار (اختیاری)">
         <Field label="عبارتی که می‌خواهی یادت بماند (اختیاری)" en value={f.phrase} onChangeText={set("phrase")} />
         <Field label="خطایی که تکرار می‌کنی (اختیاری)" value={f.errTitle} onChangeText={set("errTitle")} placeholder="مثلاً: حذف a/the" />
         {f.errTitle.trim() !== "" && <Field label="چرا اشتباه است؟" value={f.errWhy} onChangeText={set("errWhy")} />}
         {f.errTitle.trim() !== "" && f.rewrite.trim() === attempt.firstAnswer && <T muted small>برای ثبت خطا، اول بازنویسی را تغییر بده.</T>}
-      </Card>
+      </Extra>
     </Screen>
   );
 }

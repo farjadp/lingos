@@ -44,8 +44,8 @@ const LISTEN_ERRORS: Record<string, string> = {
 };
 
 /** Live transcript. The browser's own service does the work. Returns a stop function. */
-export function listen(accent: Accent, on: {
-  text: (t: string) => void; error: (m: string) => void; end: () => void;
+export function listen(lang: Accent | "fa-IR", on: {
+  text: (t: string) => void; error: (m: string, code?: string) => void; end: () => void;
 }): () => void {
   const C = recognitionClass();
   if (!C) {
@@ -54,11 +54,11 @@ export function listen(accent: Accent, on: {
     return () => {};
   }
   const r = new C();
-  r.lang = LANG[accent];
+  r.lang = lang === "fa-IR" ? lang : LANG[lang];
   r.continuous = true;
   r.interimResults = true;
   r.onresult = (e) => on.text(Array.from(e.results, (x) => x[0].transcript.trim()).join(" "));
-  r.onerror = (e) => e.error !== "aborted" && on.error(LISTEN_ERRORS[e.error] ?? "تبدیل صدا قطع شد. متن قبلی مانده است.");
+  r.onerror = (e) => e.error !== "aborted" && on.error(LISTEN_ERRORS[e.error] ?? "تبدیل صدا قطع شد. متن قبلی مانده است.", e.error);
   r.onend = on.end;
   try {
     r.start();

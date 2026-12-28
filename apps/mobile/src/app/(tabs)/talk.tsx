@@ -1,17 +1,26 @@
-import { ACCENT_FA, CORRECTION_FA, CUSTOM_PARTNER_ID, dateLabel, FORMALITY_FA } from "@lingos/core";
+import { ACCENT_FA, CORRECTION_FA, CUSTOM_PARTNER_ID, dateLabel, fa, FORMALITY_FA, matches, ROWS } from "@lingos/core";
 import { router } from "expo-router";
+import { useState } from "react";
 import { View } from "react-native";
 import { useApp, useJob, usePartners, useStore } from "@/lib/app";
 import { removeChat } from "@/lib/data";
 import { ask } from "@/lib/device";
-import { Any, Btn, Card, H1, H2, Items, Lead, Notice, Problem, Row, Screen, T, Tag } from "@/ui";
+import { Any, Btn, Card, Field, Fold, H1, H2, Items, Lead, Notice, Problem, Row, Rows, Screen, T } from "@/ui";
 
 export default function Talk() {
   const s = useStore();
   const { connection } = useApp();
   const partners = usePartners();
   const { error, run } = useJob();
-  const chats = s.all("chats").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20);
+  const [open, setOpen] = useState("");
+  const [q, setQ] = useState("");
+  const [last, setLast] = useState(3);
+  const [rows, setRows] = useState(ROWS);
+  const every = s.all("chats").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const chats = every.slice(0, last);
+  // The learner's own partner is first.
+  const list = [...partners].sort((a, b) => Number(b.id === CUSTOM_PARTNER_ID) - Number(a.id === CUSTOM_PARTNER_ID))
+    .filter((p) => matches(q, p.name, p.role, p.city, p.about, ACCENT_FA[p.accent]));
   return (
     <Screen>
       <View><H1>با کی حرف می‌زنی؟</H1><Lead>همه شخصیت ساختگی‌اند و جواب‌ها را هوش مصنوعی می‌سازد. گفت‌وگو روی همین گوشی ذخیره می‌شود.</Lead></View>
@@ -36,27 +45,24 @@ export default function Talk() {
               </Row>
             </Row>
           ))}</Items>
+          {every.length > last && <Btn kind="quiet" onPress={() => setLast(last + ROWS)}>گفت‌وگوهای قبلی ({fa(every.length - last)})</Btn>}
         </Card>
       )}
-      {partners.map((p) => (
-        <Card key={p.id}>
-          <Any bold style={{ fontSize: 20, lineHeight: 32, textAlign: "right" }}>{p.name}</Any>
-          <T muted small>{p.role}{p.city ? `، ${p.city}` : ""}</T>
-          <T>{p.about}</T>
-          <Row style={{ marginVertical: 8 }}><Tag>{ACCENT_FA[p.accent]}</Tag><Tag>{FORMALITY_FA[p.formality]}</Tag><T muted small>اصلاح: {CORRECTION_FA[p.correction]}</T></Row>
-          <Row>
-            <Btn kind="ghost" onPress={() => router.push(`/chat?partner=${p.id}`)}>شروع گفت‌وگو</Btn>
-            {p.id === CUSTOM_PARTNER_ID && <Btn kind="quiet" onPress={() => router.push("/partner")}>ویرایش</Btn>}
-          </Row>
-        </Card>
-      ))}
-      {!partners.some((p) => p.id === CUSTOM_PARTNER_ID) && (
-        <Card>
-          <H2>هم‌صحبت خودت</H2>
-          <T style={{ marginBottom: 8 }}>نام، نقش، لهجه و لحن را خودت انتخاب کن.</T>
-          <Btn kind="ghost" onPress={() => router.push("/partner")}>ساختن هم‌صحبت</Btn>
-        </Card>
-      )}
+      {partners.length > 15 && <Field label="جست‌وجو: نام، نقش یا لهجه" value={q} onChangeText={(v) => { setQ(v); setRows(ROWS); }} autoCapitalize="none" autoCorrect={false} />}
+      {q.trim() !== "" && list.length === 0 && <Card><T muted>کسی با این مشخصات نیست.</T></Card>}
+      <Rows total={list.length} shown={rows} onMore={() => setRows(rows + ROWS)}>
+        {list.slice(0, rows).map((p) => (
+          <Fold key={p.id} title={p.name} note={`${p.role}${p.city ? `، ${p.city}` : ""}`} tag={ACCENT_FA[p.accent]} open={open === p.id} onToggle={() => setOpen(open === p.id ? "" : p.id)}>
+            <T>{p.about}</T>
+            <T muted small>لحن {FORMALITY_FA[p.formality]} · اصلاح: {CORRECTION_FA[p.correction]}</T>
+            <Row>
+              <Btn onPress={() => router.push(`/chat?partner=${p.id}`)}>شروع گفت‌وگو</Btn>
+              {p.id === CUSTOM_PARTNER_ID && <Btn kind="quiet" onPress={() => router.push("/partner")}>ویرایش</Btn>}
+            </Row>
+          </Fold>
+        ))}
+      </Rows>
+      {!partners.some((p) => p.id === CUSTOM_PARTNER_ID) && <Btn kind="ghost" onPress={() => router.push("/partner")}>ساختن هم‌صحبت</Btn>}
     </Screen>
   );
 }

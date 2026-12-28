@@ -1,17 +1,18 @@
 "use client";
 
+import { BookOpen, Ellipsis, House, Layers, MessagesSquare, PencilLine, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { startContent } from "@/lib/content";
 
-const NAV: { href: string; label: string; also?: string[] }[] = [
-  { href: "/", label: "امروز" },
-  { href: "/practice", label: "تمرین", also: ["/capture"] },
-  { href: "/review", label: "مرور" },
-  { href: "/words", label: "واژه‌ها", also: ["/translate", "/photo"] },
-  { href: "/talk", label: "گفت‌وگو" },
-  { href: "/more", label: "بیشتر", also: ["/decks", "/errors", "/insights", "/settings"] },
+const NAV: { href: string; label: string; Icon: LucideIcon; also?: string[] }[] = [
+  { href: "/", Icon: House, label: "امروز" },
+  { href: "/practice", Icon: PencilLine, label: "تمرین", also: ["/capture"] },
+  { href: "/review", Icon: Layers, label: "مرور" },
+  { href: "/words", Icon: BookOpen, label: "واژه‌ها", also: ["/translate", "/photo"] },
+  { href: "/talk", Icon: MessagesSquare, label: "گفت‌وگو" },
+  { href: "/more", Icon: Ellipsis, label: "بیشتر", also: ["/decks", "/errors", "/insights", "/settings"] },
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -39,6 +40,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 href={n.href}
                 aria-current={active(n) ? "page" : undefined}
               >
+                <n.Icon aria-hidden size={24} strokeWidth={1.75} />
                 {n.label}
               </Link>
             ))}

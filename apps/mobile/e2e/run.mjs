@@ -30,7 +30,7 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
   ctx.setDefaultTimeout(8000);
   const p = await ctx.newPage();
@@ -52,12 +52,17 @@ try {
 
   // ---------- First start, no server ----------
   await go("/");
-  await see("امروز کجا دنبال کلمه گشتی؟");
+  await see("برنامهٔ اولیهٔ تو");
+  await see("هفت روز پیش رو");
+  ok("the first screen is a plan for seven days", !(await gone("فردا")) && !(await gone("بیشتر کجا انگلیسی لازم داری؟")));
+  await btn("شروع: مرور کارت‌ها").waitFor();
   await shot("today");
   ok("opens with content and no server", (await db()).situations.length > 0);
 
   // ---------- Practice ----------
-  await btn("یک پاسخ تمرین کن").click();
+  await go("/practice");
+  await shot("practice");
+  await btn("شروع").click();
   await box("پاسخ تو").waitFor();
   const sample = (await db()).exercises.find((e) => e.kind === "base" && e.sample).sample;
   ok("sample is hidden before the first answer", await gone(sample) && await gone("نمونه را نشان بده"));
@@ -77,13 +82,19 @@ try {
   await see("هنوز به سرور وصل نیستی");
   ok("AI without a server: clear message, nothing sent", ai.seen.length === 0);
   await box("بازنویسی").fill("We need one more week.");
+  await btn("برای بعد نگه دار (اختیاری)").click();
   await box("عبارتی که می‌خواهی یادت بماند (اختیاری)").fill("one more week");
   await box("خطایی که تکرار می‌کنی (اختیاری)").fill("ترتیب عدد");
   await shot("rewrite");
   await settle();
   await btn("ثبت و پایان").click();
   await see("ثبت شد");
-  await btn("دیدن تاریخچه").click();
+  const firstRun = p.url();
+  await btn("تمرین بعدی").click();
+  await btn("ثبت پاسخ").waitFor();
+  ok("the next exercise opens at once and starts empty", p.url() !== firstRun && (await box("پاسخ تو").inputValue()) === "");
+  await go("/insights");
+  await p.getByRole("button", { expanded: false }).first().click();
   await see("We need more one week.");
   await shot("insights");
   let d = await db();
@@ -145,6 +156,28 @@ try {
   await btn("بررسی").click();
   await see("این‌طور نوشته می‌شود");
   ok("word saved and spelling checked", true);
+  await go("/new-words");
+  await see("واژهٔ ۱ از");
+  await shot("new-word");
+  await settle();
+  await btn("بلدم").dblclick();
+  await see("واژهٔ ۲ از");
+  await settle();
+  const c0 = (await db()).cards.length;
+  await btn("یاد می‌گیرم").click();
+  await see("واژهٔ ۳ از");
+  d = await db();
+  ok("new words come one by one; a double tap decides once", d.cards.length === c0 + 1 && d.meta.find((m) => m.key === "knownWords").value.length === 1);
+
+  // ---------- One sentence is enough ----------
+  await go("/capture");
+  await box("چه چیزی را نتوانستی بگویی؟").fill("زمان کم بود.");
+  await btn("فعلاً همین را نگه دار").click();
+  await see("نگه داشتم");
+  await go("/practice");
+  await btn("زمان کم بود.").click();
+  await btn("کاملش کن").click();
+  ok("a short note waits to be finished", (await box("چه چیزی را نتوانستی بگویی؟").inputValue()) === "زمان کم بود.");
 
   // ---------- Chat without a server ----------
   await go("/chat?partner=p-maya");
@@ -196,6 +229,18 @@ try {
   ok("a failed turn keeps the text and saves nothing", (await box("جواب تو").inputValue()) === "Second try." && (await db()).messages.length === 3);
   ai.down = false;
 
+  // ---------- Speaking in place of typing ----------
+  await go("/capture");
+  const heard = ai.voice.length;
+  await btn("با صدا بگو، فارسی").click();
+  await btn("پایان ضبط").waitFor();
+  await p.waitForTimeout(900);
+  await shot("voice");
+  ok("nothing is sent while recording", ai.voice.length === heard);
+  await btn("پایان ضبط").click();
+  await p.waitForFunction(() => [...document.querySelectorAll("textarea,input")].some((x) => x.value === "We need more one week."));
+  ok("a recording becomes text in the box", ai.voice.length === heard + 1 && ai.voice.at(-1).lang === "fa");
+
   // ---------- Translate ----------
   const n1 = ai.seen.length;
   await go("/translate");
@@ -246,9 +291,11 @@ try {
 
   // ---------- Decks and errors ----------
   await go("/decks");
+  await btn("دستهٔ تازه").click();
+  await btn("کارت تازه").click();
   await box("نام دسته").fill("گزارش");
   await btn("ساختن دسته").click();
-  await see(/^گزارش$/);
+  await btn("گزارش").waitFor();
   await box("روی کارت (سؤال یا نشانه)").fill("سلام");
   await box("پشت کارت (عبارت هدف)").fill("Hello");
   await btn("افزودن کارت").click();
@@ -256,10 +303,12 @@ try {
   d = await db();
   ok("card goes to the new deck", d.cards.find((c) => c.back === "Hello").deckId === d.decks.find((x) => x.name === "گزارش").id);
   await shot("decks");
+  await btn("گزارش").click();
   await btn("حذف دسته").click();
   await p.waitForFunction((n) => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).decks).length === n - 1, d.decks.length);
   ok("deleting a deck removes its cards", (await db()).cards.length < d.cards.length);
   await go("/errors");
+  await btn("ترتیب عدد").click();
   await btn("ویرایش").click();
   await box("صورت اصلاح‌شده").fill("We need one more week, please.");
   await btn("ذخیرهٔ اصلاح").click();
@@ -285,6 +334,8 @@ try {
   await w.setInputFiles("input[type=file]", file);
   await w.waitForSelector("text=بازیابی انجام شد");
   await w.goto(`${SERVER}/insights`);
+  await w.waitForSelector(".fold-head");
+  await w.locator(".fold-head").last().click();
   await w.waitForSelector("text=We need more one week.");
   ok("phone backup opens in the web app", true);
   await w.goto(`${SERVER}/settings`);
@@ -317,17 +368,35 @@ try {
   // ---------- Every screen at a narrow width ----------
   await p.setViewportSize({ width: 360, height: 740 });
   const bad = [];
-  for (const u of ["/", "/practice", "/review", "/words", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/review", "/words", "/new-words", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
     await go(u);
     await p.locator("[role=button]").first().waitFor();
     await p.waitForTimeout(150);
     const wide = await p.evaluate(() => [...document.querySelectorAll("#root *")].filter((e) => {
       const r = e.getBoundingClientRect();
       return r.width > 0 && e.checkVisibility() && (r.left < -1 || r.right > innerWidth + 1);
-    }).length);
-    if (wide) bad.push(`${u}(${wide})`);
+    }).map((e) => `${e.tagName} ${Math.round(e.getBoundingClientRect().left)}..${Math.round(e.getBoundingClientRect().right)} ${e.placeholder ?? e.textContent.slice(0, 20)}`));
+    if (wide.length) bad.push(`${u}(${wide})`);
   }
   ok(`nothing is cut at the sides ${bad.join(" ")}`, bad.length === 0);
+
+  // ---------- A thousand words, on a phone with no server ----------
+  const L = await (await br.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  L.setDefaultTimeout(8000);
+  await L.goto(M);
+  await L.getByText("برنامهٔ اولیهٔ تو").waitFor();
+  await L.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem("lingos-mobile"));
+    const row = JSON.parse(all.cache.content);
+    row.value.word = Array.from({ length: 1000 }, (_, i) => ({ ...row.value.word[0], id: `big-${i}`, headword: `big${i}`, fa: ["زیاد"] }));
+    all.cache.content = JSON.stringify(row);
+    localStorage.setItem("lingos-mobile", JSON.stringify(all));
+  });
+  await L.goto(`${M}/words`);
+  await L.getByText("۱۰ واژهٔ تازه برای امروز").filter({ visible: true }).waitFor();
+  await L.getByText("۲۰ از ۱۰۰۰").filter({ visible: true }).waitFor();
+  ok("1000 words: 20 rows, 10 to learn today", (await L.getByRole("button", { name: /^big\d+$/ }).filter({ visible: true }).count()) === 20);
+  if (shots) await L.screenshot({ path: path.join(shots, "m-words-1000.png") });
   ok(`no page errors ${errs.join(" | ")}`, errs.length === 0);
 } catch (e) {
   failed++;

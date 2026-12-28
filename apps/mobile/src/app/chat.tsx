@@ -1,7 +1,7 @@
 import { uid, type AiReply, type Published } from "@lingos/core";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Platform, View, type ScrollViewInstance } from "react-native";
+import { View, type ScrollViewInstance } from "react-native";
 import { NOT_SAVED, useAi, useApp, useJob, usePartners, useStore } from "@/lib/app";
 import { saveToDeck, saveTurn } from "@/lib/data";
 import { Any, Btn, C, Card, En, Field, H2, Items, Label, LightCard, Problem, Quote, Row, Screen, Speak, T } from "@/ui";
@@ -40,7 +40,7 @@ function Conversation({ partner, openId }: { partner: Published<"partner">; open
           <Problem>{error}</Problem>
           {!connection && <Btn kind="ghost" onPress={() => router.push("/settings")}>وارد کردن نشانی سرور</Btn>}
           <View style={{ marginBottom: -8 }}>
-            <Field label="جواب تو" en multiline maxLength={2000} value={text} onChangeText={setText} placeholder="Write, or use the microphone on your keyboard." />
+            <Field label="جواب تو" en multiline maxLength={2000} value={text} onChangeText={setText} placeholder="Write or speak, then check the text." />
           </View>
           <Row>
             <View style={{ flexGrow: 1 }}><Btn disabled={!text.trim() || !!job} onPress={send}>{job === "send" ? "در حال نوشتن…" : "ارسال"}</Btn></View>
@@ -66,7 +66,7 @@ function Conversation({ partner, openId }: { partner: Published<"partner">; open
       ))}
       {msg !== "" && <T small alert>{msg}</T>}
       <T muted small>
-        پیام فقط با زدن ارسال فرستاده می‌شود.{Platform.OS === "web" ? "" : " میکروفن کیبورد، صدا را با سرویس خود گوشی به متن تبدیل می‌کند."}
+        پیام فقط با زدن ارسال فرستاده می‌شود. صدای ضبط‌شده برای تبدیل به متن به سرور خودت می‌رود و ذخیره نمی‌شود.
       </T>
       {coach && (
         <LightCard>

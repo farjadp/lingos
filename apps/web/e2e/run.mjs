@@ -17,7 +17,7 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
     ctx.setDefaultTimeout(8000);
@@ -26,7 +26,7 @@ try {
     p.on("dialog", (d) => d.accept());
     return p;
   };
-  const shot = (p, name) => shots && p.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true });
+  const shot = (p, name) => shots && p.waitForTimeout(700).then(() => p.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }));
   const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
   // ---------- Admin ----------
@@ -97,6 +97,36 @@ try {
   await a.reload();
   ok("CSV card saved", (await api()).deck[0].cards.length === 4);
 
+  // Sixty words from one table: drafts first, then published together.
+  await a.goto(`${B}/admin/content/word`);
+  await a.click("summary");
+  const table = ["headword,pos,fa,definition,example,exampleFa,topic", "kettle,noun,کتری,x,x,x,", ...Array.from({ length: 60 }, (_, i) => `listed${i},noun,واژه,d,An example.,یک مثال.,آزمایش`)].join("\n");
+  await a.getByLabel("متن واژه‌ها").fill(table);
+  await a.click("text=وارد کردن ۶۰ واژه");
+  await a.waitForURL(/status=draft/);
+  await a.waitForSelector("text=۶۰ مورد");
+  ok("a word list comes in as drafts, 50 on a page", (await a.locator(".pick").count()) === 50 && !(await api()).word.some((w) => w.headword.startsWith("listed")));
+  await shot(a, "admin-words");
+  await a.getByLabel("انتخاب همهٔ این صفحه").check();
+  await a.locator(".savebar").getByText("انتشار", { exact: true }).click();
+  await a.waitForSelector("text=۵۰ مورد تغییر کرد");
+  ok("fifty published at once", (await api()).word.filter((w) => w.headword.startsWith("listed")).length === 50);
+  await a.goto(`${B}/admin/content/word?q=listed&page=2`);
+  await a.locator(".pick a").first().click();
+  await a.waitForSelector(".savebar");
+  ok("the way back keeps search and page", (await a.getAttribute("main a >> nth=0", "href")).includes("q=listed&page=2"));
+  // Back to the small dictionary for the rest of the check.
+  await a.goto(`${B}/admin/content/word?q=listed`);
+  await a.getByLabel("انتخاب همهٔ این صفحه").check();
+  await a.locator(".savebar").getByText("برداشتن از انتشار").click();
+  await a.waitForSelector("text=مورد تغییر کرد");
+  await a.goto(`${B}/admin/content/word?q=listed&status=published`);
+  if (await a.locator(".pick").count()) {
+    await a.getByLabel("انتخاب همهٔ این صفحه").check();
+    await a.locator(".savebar").getByText("برداشتن از انتشار").click();
+    await a.waitForSelector("text=مورد تغییر کرد");
+  }
+
   await a.goto(`${B}/admin/content/partner/p-ruby`);
   await a.click("button:has-text('حذف')");
   await a.waitForURL(/content\/partner$/);
@@ -151,7 +181,7 @@ try {
   await claude.getByText("کلید پاک شد").waitFor();
   ok("a key can be removed", await claude.getByText("کلید ندارد").isVisible());
   await a.click("text=گرفتن فهرست مدل‌ها");
-  await a.waitForSelector("text=۴ مدل پیدا شد");
+  await a.waitForSelector("text=۵ مدل پیدا شد");
   for (const k of ["chat", "analysis", "vision"]) await a.selectOption(`select#${k}-m`, "test-model");
   await a.locator("text=آزمایش اتصال").first().click();
   await a.waitForSelector("text=وصل شد");
@@ -171,11 +201,21 @@ try {
   // ---------- Learner ----------
   const p = await open();
   await p.goto(`${B}/`);
-  await p.waitForSelector(".question");
-  ok("today shows the first exercise", (await p.textContent(".question")).includes("September"));
-  ok("cards from the server are due", (await p.textContent(".stat b")) === "۴");
+  await p.waitForSelector(".steps");
+  ok("today has three steps and one main button", (await p.locator(".steps li").count()) === 3 && (await p.locator("main .btn:not(.quiet):not(.ghost)").count()) === 1);
+  ok("cards from the server are due", (await p.innerText(".steps li >> nth=0")).includes("۴"));
+  ok("today names the first exercise", (await p.textContent(".step-q")).includes("September"));
+  ok("the first screen is a plan for seven days", (await p.innerText("h1")) === "برنامهٔ اولیهٔ تو" && (await p.locator(".week li").count()) === 7);
   await shot(p, "web-today");
-  await p.click("text=یک پاسخ تمرین کن");
+  const second = () => p.innerText(".week li >> nth=1");
+  const wasSecond = await second();
+  await p.locator("details").getByRole("button", { name: "۵", exact: true }).click();
+  await p.waitForFunction((t) => document.querySelectorAll(".week li")[1].innerText !== t, wasSecond);
+  ok("the learner can change the plan here", (await second()).includes("۵ واژه"));
+  await p.locator("details").getByRole("button", { name: "۱۰", exact: true }).click();
+  await p.waitForFunction((t) => document.querySelectorAll(".week li")[1].innerText === t, wasSecond);
+  await p.goto(`${B}/practice`);
+  await p.click("text=شروع");
   await p.waitForSelector("#answer");
   ok("no sample and no AI before the answer", !/October 14|یک نکته بگو/.test(await p.content()));
   await p.fill("#answer", "September is hard because test need more time.");
@@ -197,12 +237,19 @@ try {
   await p.click("text=نمونه را نشان بده");
   await p.waitForSelector("text=October 14");
   await p.fill("#rewrite", "September is tight. Could we aim for October 14 instead?");
+  await p.click("summary:has-text('برای بعد نگه دار')");
   await p.fill("#phrase", "Could we aim for October 14 instead?");
   await p.fill("#errTitle", "فعل سوم شخص");
   await shot(p, "web-practice");
   await p.click("text=پایان تمرین");
   await p.waitForSelector("text=ثبت شد");
+  ok("the next exercise is one tap away", /run\?id=/.test(await p.getAttribute("a:has-text('تمرین بعدی')", "href")));
+  await p.click("a:has-text('تمرین بعدی')");
+  await p.waitForSelector("#answer");
+  ok("the next exercise starts empty", (await p.inputValue("#answer")) === "" && !(await p.innerText("main")).includes("September"));
   await p.goto(`${B}/practice`);
+  ok("today's answer is not tested today", !(await p.innerText("section.card")).includes("آزمون"));
+  await p.locator(".fold-head", { hasText: "آزمون از فردا" }).click();
   await p.click("text=شروع آزمون");
   await p.waitForSelector("#answer");
   await p.fill("#answer", "We could, but only if we cut reporting.");
@@ -216,7 +263,8 @@ try {
   await p.waitForSelector("text=ثبت شد");
   await p.goto(`${B}/insights`);
   await p.waitForSelector(".stat");
-  ok("transfer result 1 of 1", (await p.textContent(".stat b")) === "۱ از ۱");
+  ok("transfer result 1 of 1, with a chart of days", (await p.textContent(".stat b")) === "۱ از ۱" && (await p.locator(".plot").count()) > 0);
+  await p.locator(".fold-head").last().click();
   ok("first answer is kept", (await p.content()).includes("test need more time"));
 
   await p.goto(`${B}/review`);
@@ -232,9 +280,9 @@ try {
 
   // A question changed in the admin updates here, and the saved answer keeps the old wording.
   await p.goto(`${B}/practice`);
-  await p.waitForSelector(".question");
-  await p.locator("section.card", { hasText: "smaller budget" }).getByText("حذف", { exact: true }).click();
-  await p.waitForFunction(() => document.querySelectorAll("section.card").length === 2);
+  await p.locator(".fold-head", { hasText: "smaller budget" }).click();
+  await p.locator(".fold", { hasText: "smaller budget" }).getByText("حذف", { exact: true }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   const b = await open();
   await b.goto(`${B}/admin/login`);
   await b.fill("#password", PASSWORD);
@@ -246,26 +294,87 @@ try {
   await b.waitForFunction(() => document.querySelector(".savebar [role=status]")?.textContent === "");
   await p.reload();
   await p.waitForSelector("text=Is a September release realistic?");
-  ok("deleted situation does not come back", (await p.locator("section.card").count()) === 2);
+  ok("deleted situation does not come back", (await p.locator(".fold").count()) === 2);
   ok("review was not reset by the sync", (await count("reviews")) === 1);
   await p.goto(`${B}/insights`);
   await p.waitForSelector("text=Is a September launch still viable?");
   ok("history keeps the old wording", true);
 
+  // Speaking in place of typing: recorded and turned into text by the server, or live in the browser.
+  const v = await p.context().newPage();
+  v.on("pageerror", (e) => errs.push(`${v.url()} ${e.message}`));
+  await v.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+  await v.goto(`${B}/translate`);
+  await v.fill("#text", "Hello.");
+  await v.getByRole("button", { name: "با صدا بگو، انگلیسی" }).first().click();
+  await v.waitForTimeout(700);
+  await shot(v, "web-voice");
+  ok("nothing is sent while recording", ai.voice.length === 0);
+  await v.getByRole("button", { name: "پایان ضبط" }).click();
+  await v.waitForFunction(() => document.querySelector("#text").value.includes("one week"));
+  ok("a recording becomes text after what was there", (await v.inputValue("#text")) === "Hello. We need more one week." && ai.voice[0].model && ai.voice[0].lang === "en" && ai.voice[0].size > 500);
+  const w = await p.context().newPage();
+  w.on("pageerror", (e) => errs.push(`${w.url()} ${e.message}`));
+  await w.addInitScript(() => {
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      start() { setTimeout(() => this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: `زبان ${this.lang}` }], { isFinal: true })] }), 50); }
+      stop() { setTimeout(() => this.onend(), 10); }
+      abort() { this.stop(); }
+    };
+  });
+  await w.goto(`${B}/capture`);
+  await w.locator("#text").locator("..").getByRole("button", { name: "با صدا بگو، فارسی" }).click();
+  await w.waitForFunction(() => document.querySelector("#text").value.includes("fa-IR"));
+  await w.getByRole("button", { name: "پایان ضبط" }).click();
+  await w.getByRole("button", { name: "پایان ضبط" }).waitFor({ state: "detached" });
+  ok("the browser's own speech service is used first, in Persian", ai.voice.length === 1);
+  await v.close();
+  await w.close();
+
   await p.goto(`${B}/words`);
   await p.fill("#q", "كتري");
-  await p.waitForSelector("h2:has-text('kettle')");
+  await p.locator(".fold-body").waitFor();
   await p.click("text=افزودن به مرور");
   await p.waitForSelector("text=به دستهٔ «واژه‌ها» اضافه شد");
-  await p.click("text=افزودن به مرور");
-  await p.waitForSelector("text=قبلاً در مرور بود");
-  ok("dictionary works with Arabic letters, saves once", true);
-  await p.click("summary");
+  await p.reload();
+  await p.waitForSelector(".fold-body");
+  ok("dictionary works with Arabic letters, keeps the search, saves once",
+    (await p.inputValue("#q")) === "كتري" && (await p.locator("text=افزودن به مرور").count()) === 0 && (await p.locator("text=در مرور تو هست").count()) === 1);
+  await p.click(".fold-body summary");
   await p.getByLabel("آنچه شنیدی").fill("ketle");
   await p.click("text=بررسی");
   await p.waitForSelector("text=این‌طور نوشته می‌شود");
   ok("spelling practice", true);
   await shot(p, "web-words");
+
+  // New words come one by one, up to the daily number.
+  await p.goto(`${B}/words/new`);
+  const w0 = await p.innerText("main h1");
+  await p.click("button:has-text('بلدم')");
+  await p.waitForFunction((w) => document.querySelector("main h1")?.innerText !== w, w0);
+  await p.waitForTimeout(320);
+  const cards0 = await count("cards");
+  while (await p.locator("button:has-text('یاد می‌گیرم')").count()) {
+    const w = await p.innerText("main h1");
+    await p.click("button:has-text('یاد می‌گیرم')");
+    await p.waitForFunction((w) => document.querySelector("main h1")?.innerText !== w, w);
+    await p.waitForTimeout(320); // A quick second tap is ignored on purpose.
+  }
+  ok("today's new words become cards", (await count("cards")) - cards0 >= 5);
+  await p.goto(`${B}/`);
+  await p.waitForSelector(".steps");
+  ok("the words step of today is done", (await p.locator(".steps li.done", { hasText: "واژه‌های تازه" }).count()) === 1);
+
+  // A moment from work, saved with one sentence.
+  await p.goto(`${B}/capture`);
+  await p.fill("#text", "می‌خواستم بگویم زمان کم است.");
+  await p.click("text=فعلاً همین را نگه دار");
+  await p.waitForSelector("text=نگه داشتم");
+  await p.goto(`${B}/practice`);
+  await p.locator(".fold-head", { hasText: "زمان کم است" }).click();
+  await p.click("text=کاملش کن");
+  await p.waitForSelector("#goal");
+  ok("a short note is kept to finish later", (await p.inputValue("#text")).includes("زمان کم است"));
 
   await p.goto(`${B}/translate`);
   const n1 = ai.seen.length;
@@ -279,15 +388,16 @@ try {
   ok("AI translation with another audience", ai.seen.length === n1 + 1);
 
   await p.goto(`${B}/talk`);
-  await p.waitForSelector(".tile");
-  ok("12 partners and one of your own", (await p.locator(".tile").count()) === 13);
+  await p.waitForSelector(".fold");
+  ok("12 partners", (await p.locator(".fold").count()) === 12);
   await shot(p, "web-partners");
   await p.click("text=ساختن هم‌صحبت");
   await p.fill("#name", "Dana");
   await p.fill("#role", "مدیر خرید");
   await p.click("form >> text=ذخیره");
-  await p.waitForSelector("h2:has-text('Dana')");
-  await p.locator(".tile", { hasText: "Aisha" }).getByText("شروع گفت‌وگو").click();
+  await p.locator(".fold", { hasText: "Dana" }).waitFor();
+  await p.locator(".fold-head", { hasText: "Aisha" }).click();
+  await p.locator(".fold", { hasText: "Aisha" }).getByText("شروع گفت‌وگو").click();
   await p.waitForSelector("text=Are we still on track?");
   ai.down = true;
   await p.fill("#say", "We need more one week.");
@@ -349,12 +459,34 @@ try {
   const m = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await m.route("**/api/content", (r) => r.abort());
   await m.goto(`${B}/`);
-  await m.waitForSelector(".question");
+  await m.waitForSelector(".step-q");
   ok("content is there even without the server", true);
   await shot(m, "phone-today");
   await m.unroute("**/api/content");
+  // A thousand words and three hundred cards: the day and the lists stay short.
+  const big = await api();
+  big.word = Array.from({ length: 1000 }, (_, i) => ({ ...big.word[0], id: `big-${i}`, headword: `big${i}`, fa: ["زیاد"] }));
+  big.deck = [{ ...big.deck[0], cards: Array.from({ length: 300 }, (_, i) => ({ id: `c${i}`, front: `f${i}`, back: `b${i}` })) }];
+  const L = await open({ viewport: { width: 390, height: 844 } });
+  await L.route("**/api/content", (r) => r.fulfill({ json: big }));
+  await L.goto(`${B}/words`);
+  await L.waitForSelector("text=۱۰ واژهٔ تازه برای امروز");
+  await L.waitForSelector("text=۲۰ از ۱۰۰۰");
+  ok("1000 words: 20 rows, 10 to learn today", (await L.locator(".fold").count()) === 20);
+  await L.locator(".fold-head").nth(5).click();
+  await L.click("text=مورد دیگر");
+  ok("more rows on request, the open one stays open", (await L.locator(".fold").count()) === 40 && (await L.locator(".fold-body").count()) === 1);
+  await L.goto(`${B}/review`);
+  await L.waitForSelector("text=پاسخ را نشان بده");
+  ok("300 new cards: only today's part is asked", /کارت ۱ از ۱۰(?![۰-۹])/.test(await L.innerText("main")));
+  await L.goto(`${B}/`);
+  await L.waitForSelector(".steps");
+  const dock = await L.locator(".dock").boundingBox();
+  ok("the main button of the day is on the first screen", dock.y + dock.height <= 844);
+  await L.context().close();
+
   const bad = [];
-  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/words/new", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/errors", "/insights", "/settings"]) {
     await m.goto(B + u);
     await m.waitForSelector("main h1, main .card");
     if (!(await wide(m))) bad.push(u);

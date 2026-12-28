@@ -1,24 +1,35 @@
 "use client";
 
+import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { dateLabel, fa, progress } from "@lingos/core";
+import { dateLabel, progress, fa, ROWS, stats } from "@lingos/core";
+import { Days, Meter, Parts, Ranks } from "@/components/Charts";
 import En from "@/components/En";
+import { Chips, Fold, More } from "@/components/List";
 
 export default function Insights() {
+  const [rows, setRows] = useState(ROWS);
+  const [kind, setKind] = useState<"all" | "base" | "transfer">("all");
+  const [open, setOpen] = useState("");
   const data = useLiveQuery(async () => {
-    const [attempts, exercises, reviews, cards] = await Promise.all([
+    const [attempts, exercises, reviews, cards, errors, occurrences] = await Promise.all([
       db.attempts.orderBy("createdAt").reverse().toArray(),
       db.exercises.toArray(),
       db.reviews.toArray(),
-      db.cards.count(),
+      db.cards.toArray(),
+      db.errors.toArray(),
+      db.occurrences.toArray(),
     ]);
-    return { attempts, exercises, reviews, cards };
+    return { attempts, exercises, reviews, cards, errors, occurrences };
   });
   if (!data) return null;
 
   const n = progress(data.attempts, data.reviews);
-  const q = (id: string) => data.exercises.find((e) => e.id === id)?.question ?? "تمرین حذف‌شده";
+  const c = stats(data);
+  const list = data.attempts.filter((a) => kind === "all" || a.kind === kind);
+  const names = new Map(data.exercises.map((e) => [e.id, e.question]));
+  const q = (id: string) => names.get(id) ?? "تمرین حذف‌شده";
 
   return (
     <>
@@ -27,24 +38,17 @@ export default function Insights() {
         معیار اصلی این است: در موقعیت تازه، بدون راهنما، چند بار پاسخ کامل دادی؟
       </p>
 
-      <div className="stats">
-        <div className="stat">
-          <b>{n.tests ? `${fa(n.independent)} از ${fa(n.tests)}` : "بدون داده"}</b>
-          <span>پاسخ مستقل کامل در آزمون‌های موقعیت تازه (نوشتاری)</span>
-        </div>
-        <div className="stat">
-          <b>{fa(n.week)}</b>
-          <span>مرور در ۷ روز گذشته</span>
-        </div>
-        <div className="stat">
-          <b>{n.old ? `${fa(n.remembered)} از ${fa(n.old)}` : "بدون داده"}</b>
-          <span>یادآوری کارت‌های قدیمی در ۷ روز گذشته</span>
-        </div>
+      <div className="stats two">
+        <Meter label="پاسخ مستقل کامل در موقعیت تازه" n={n.independent} of={n.tests} none="بعد از اولین آزمون موقعیت تازه پر می‌شود." />
+        <Meter label="یادآوری کارت‌های قدیمی، ۷ روز گذشته" n={n.remembered} of={n.old} none="بعد از مرور کارت‌های قدیمی پر می‌شود." />
       </div>
-      <p className="muted small">
-        {fa(data.cards)} کارت در بانک تو هست. این اعداد فقط از پاسخ‌های خودت ساخته
-        شده‌اند و سطح زبان تو را اندازه نمی‌گیرند.
-      </p>
+      <Days title="تمرین ۱۴ روز گذشته" unit="مرور و پاسخ" data={c.past} today={13} empty="هنوز تمرینی ثبت نشده. اولین مرور، اولین ستون را می‌سازد." />
+      <Days title="مرورهای ۷ روز آینده" unit="کارت" data={c.ahead} today={0} future empty="کارتی برای این هفته نیست. با هر مرور، کارت بعدی اینجا می‌آید." />
+      <Parts title="کارت‌های تو" unit="کارت" parts={[
+        { label: "تازه", n: c.cards.fresh, tone: 1 }, { label: "در حال یادگیری", n: c.cards.learning, tone: 2 }, { label: "محکم، سه هفته یا بیشتر", n: c.cards.strong, tone: 3 },
+      ]} />
+      {c.errors.length > 0 && <Ranks title="خطاهایی که بیشتر برمی‌گردند" rows={c.errors.map((e) => ({ key: e.id, label: e.title, n: e.n }))} />}
+      <p className="muted small">این اعداد فقط از پاسخ‌های خودت ساخته شده‌اند و سطح زبان تو را اندازه نمی‌گیرند.</p>
 
       <h2 className="section">تاریخچهٔ پاسخ‌ها</h2>
       {data.attempts.length === 0 && (
@@ -54,39 +58,37 @@ export default function Insights() {
           </p>
         </div>
       )}
-      {data.attempts.map((a) => (
-        <section className="card" key={a.id}>
-          <div className="row between">
-            <span className="label">{dateLabel(a.createdAt)}</span>
-            <div className="row">
-              <span className="tag">{a.kind === "transfer" ? "موقعیت تازه" : "تمرین"}</span>
-              {a.usedHint && <span className="tag red">با راهنما</span>}
-              {a.usedAi && <span className="tag">بازخورد گرفته شد</span>}
-              {a.usedSample && <span className="tag">نمونه دیده شد</span>}
-              {a.transferScore !== undefined && (
-                <span className={`tag ${a.transferScore === 2 ? "ok" : "red"}`}>
-                  امتیاز {fa(a.transferScore)} از ۲
+      <div className="filters"><Chips label="نوع" value={kind} onChange={(v) => { setKind(v); setRows(ROWS); }} options={[
+        { v: "all", t: "همه", n: data.attempts.length }, ...(["base", "transfer"] as const).map((v) => ({ v, t: v === "base" ? "تمرین" : "موقعیت تازه", n: data.attempts.filter((a) => a.kind === v).length })),
+      ]} /></div>
+      {data.attempts.length > 0 && (
+        <ul className="card folds">
+          {list.slice(0, rows).map((a) => (
+            <Fold key={a.id} open={open === a.id} onToggle={() => setOpen(open === a.id ? "" : a.id)} head={
+              <>
+                <span className="line two">
+                  <En block>{a.questionText ?? q(a.exerciseId)}</En>
+                  <span className="muted small">{dateLabel(a.createdAt)} · {a.kind === "transfer" ? "موقعیت تازه" : "تمرین"}</span>
                 </span>
-              )}
-            </div>
-          </div>
-          <En block><b>{a.questionText ?? q(a.exerciseId)}</b></En>
-          <div className="compare" style={{ marginTop: 8 }}>
-            <div>
-              <span className="label">پاسخ اول</span>
-              <En block className="quote">{a.firstAnswer || "—"}</En>
-            </div>
-            {a.rewrite && (
-              <div>
-                <span className="label">بازنویسی</span>
-                <En block className="quote">{a.rewrite}</En>
+                {a.transferScore !== undefined && <span className={`tag ${a.transferScore === 2 ? "ok" : "red"}`}>{fa(a.transferScore)} از ۲</span>}
+              </>
+            }>
+              <div className="row">
+                {a.usedHint && <span className="tag red">با راهنما</span>}
+                {a.usedAi && <span className="tag">بازخورد گرفته شد</span>}
+                {a.usedSample && <span className="tag">نمونه دیده شد</span>}
               </div>
-            )}
-          </div>
-          {a.focusPoint && <p className="small" style={{ margin: "8px 0 0" }}>نکتهٔ تغییر: {a.focusPoint}</p>}
-          {a.scoreReason && <p className="small muted" style={{ margin: "4px 0 0" }}>دلیل امتیاز: {a.scoreReason}</p>}
-        </section>
-      ))}
+              <div className="compare section-sm">
+                <div><span className="label">پاسخ اول</span><En block className="quote">{a.firstAnswer || "—"}</En></div>
+                {a.rewrite && <div><span className="label">بازنویسی</span><En block className="quote">{a.rewrite}</En></div>}
+              </div>
+              {a.focusPoint && <p className="small section-sm">نکتهٔ تغییر: {a.focusPoint}</p>}
+              {a.scoreReason && <p className="small muted">دلیل امتیاز: {a.scoreReason}</p>}
+            </Fold>
+          ))}
+        </ul>
+      )}
+      <More shown={Math.min(rows, list.length)} total={list.length} onMore={() => setRows(rows + ROWS)} />
     </>
   );
 }

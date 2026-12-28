@@ -53,6 +53,8 @@ Open http://localhost:3000 for the app and http://localhost:3000/admin for the a
 
 Open http://localhost:3000/admin/ai and enter a key for OpenAI, Google Gemini or Claude. One is enough. Then choose the models, test the connection and turn AI on. Keys are saved encrypted, and the secret that opens them stays in `apps/web/.env.local`. If you change `LINGOS_ACCESS_KEY`, enter the keys again. You can also set `OPENAI_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` in that file. In the app, open Settings and enter the value of `LINGOS_ACCESS_KEY`.
 
+Speech to text needs an OpenAI or Gemini key, because Claude does not take sound. The model is chosen for you. On a computer, Chrome and Safari can do it themselves, with no key.
+
 Without AI, practice, review, dictionary and ready-made sentences all work.
 
 ## Mobile
@@ -63,7 +65,7 @@ The quickest way needs no app. With the server running:
 npm run phone
 ```
 
-Scan the code with the phone's camera. To keep it like an app, open the browser's share menu and choose "Add to Home Screen". Do it before you practise: on iPhone the home screen app keeps its own data, apart from Safari.
+Scan the code with the phone's camera. Browsers do not open the microphone on a plain `http` home address, so there use the microphone on the phone keyboard. To keep it like an app, open the browser's share menu and choose "Add to Home Screen". Do it before you practise: on iPhone the home screen app keeps its own data, apart from Safari.
 
 For the mobile app itself:
 
@@ -73,11 +75,15 @@ npm run mobile
 
 Scan this code with Expo Go, not the camera alone. Expo Go must support the same SDK as this app (58); if your store has an older one, build it on your own iPhone with a cable: `npx expo run:ios --device` in `apps/mobile`. In the app settings, enter the address of your server, for example `http://192.168.1.10:3000`. The phone and the server must be on the same Wi-Fi. Outside your home network the address must be https.
 
-Review, practice and the word list work with no server. To speak instead of type, use the microphone on the phone keyboard.
+Review, practice and the word list work with no server. Every text field has a microphone button. It sends the recording to your server, which turns it into text with your OpenAI or Gemini key.
 
 ## Your data
 
-Answers, cards and chats stay in your browser or phone. There is no automatic sync: move them with a backup file from Settings. The server keeps only shared content, settings and AI usage counts. Text and photos are sent to an AI provider only when you press the button for it. Speech to text on the web uses your browser's own service.
+Answers, cards and chats stay in your browser or phone. There is no automatic sync: move them with a backup file from Settings. The server keeps only shared content, settings and AI usage counts. Text and photos are sent to an AI provider only when you press the button for it. Speech to text on the web uses your browser's own service when it has one. If not, the recording goes to your server and then to the AI provider, only after you press the microphone. LingOS does not keep the sound.
+
+## Many words at once
+
+In the admin word list, open the table import and paste a CSV with `headword,pos,fa,definition,example,exampleFa,topic`. Rows come in as drafts, so you can check and publish them together. Learners still meet only 5 to 20 new words a day.
 
 ## Project
 

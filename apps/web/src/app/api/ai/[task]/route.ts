@@ -25,9 +25,9 @@ export async function POST(req: Request, { params }: RouteContext<"/api/ai/[task
     return fail("برای این بخش، کلید دسترسی را در تنظیمات برنامه وارد کن.", 401);
   // Other sites cannot send this type without asking first, which guards the admin cookie.
   if (!req.headers.get("content-type")?.startsWith("application/json")) return fail("درخواست درست نیست.", 415);
-  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return fail("عکس یا متن خیلی بزرگ است.", 413);
+  if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return fail("عکس، صدا یا متن خیلی بزرگ است.", 413);
   const text = await req.text();
-  if (text.length > MAX_BODY) return fail("عکس یا متن خیلی بزرگ است.", 413);
+  if (text.length > MAX_BODY) return fail("عکس، صدا یا متن خیلی بزرگ است.", 413);
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: RouteContext<"/api/ai/[task
     return fail("درخواست درست نیست.", 400);
   }
   const input = AI_TASKS[task].request.safeParse(body);
-  if (!input.success) return fail("متن خالی، ناقص یا خیلی بلند است.", 400);
+  if (!input.success) return fail(task === "transcribe" ? "این صدا خوانده نشد. کوتاه‌تر بگو یا بنویس." : "متن خالی، ناقص یا خیلی بلند است.", 400);
   try {
     const out = await runAi(await getDb(), task, input.data as never, clientMark(await clientAddress()));
     return Response.json(out, { headers: CORS });

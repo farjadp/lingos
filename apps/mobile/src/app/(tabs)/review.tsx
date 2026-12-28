@@ -1,30 +1,39 @@
-import { dateLabel, fa, previewIntervals, untilLabel, type Grade } from "@lingos/core";
+import { cardQueue, dateLabel, fa, previewIntervals, SITTING, untilLabel, type Grade } from "@lingos/core";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useJob, useStore } from "@/lib/app";
-import { recordReview } from "@/lib/data";
+import { getPerDay, recordReview } from "@/lib/data";
+import { Deal, exitTime, Flip, type Way } from "@/motion";
+import NextStep from "@/lib/today";
 import { Any, Btn, C, Card, En, H1, Problem, Row, Screen, T, useSettled } from "@/ui";
+
+const FACE = { minHeight: 280, justifyContent: "center", paddingVertical: 32, gap: 8 } as const;
 
 export default function Review() {
   const { deck } = useLocalSearchParams<{ deck?: string }>();
   const s = useStore();
   const [shown, setShown] = useState("");
   const [done, setDone] = useState(0);
+  // A sitting is short. After it, the learner chooses to go on or stop.
+  const [sat, setSat] = useState(0);
+  const [extra, setExtra] = useState(0);
+  const [leaving, setLeaving] = useState<{ id: string; way: Way } | null>(null);
   const [, tick] = useState(0);
   const { job, error, run } = useJob();
   // Coming back to this tab looks at the clock again and starts a new count.
   useFocusEffect(useCallback(() => {
     setDone(0);
+    setSat(0);
+    setExtra(0);
     tick((n) => n + 1);
   }, []));
 
-  const now = new Date().toISOString();
   const deckRow = deck ? s.get("decks", deck) : undefined;
-  const all = s.all("cards").filter((c) => !deckRow || c.deckId === deckRow.id).sort((a, b) => a.due.localeCompare(b.due));
-  const queue = all.filter((c) => c.due <= now);
-  const card = queue[0];
-  const next = all.find((c) => c.due > now);
+  const perDay = getPerDay(s);
+  const { queue, waiting, nextDue } = cardQueue({ cards: s.all("cards"), reviews: s.all("reviews") }, { perDay, deckId: deckRow?.id, extra });
+  const resting = done - sat >= SITTING && queue.length > 0;
+  const card = resting ? undefined : queue[0];
   const id = card ? `${card.id}${card.due}` : "";
   const open = shown === id;
   const settled = useSettled(`${id}${open}`);
@@ -33,22 +42,39 @@ export default function Review() {
     return (
       <Screen>
         <Card>
-          <H1>{done > 0 ? "مرور این نوبت تمام شد" : "الان کارتی برای مرور نیست"}</H1>
+          <H1>{resting ? "این نوبت تمام شد" : done > 0 ? "مرورهای امروز تمام شد" : "الان کارتی برای مرور نیست"}</H1>
           <T muted style={{ marginBottom: 16 }}>
-            {done > 0 ? `${fa(done)} کارت را مرور کردی. ` : ""}{next ? `کارت بعدی: ${dateLabel(next.due)}` : "هنوز کارتی نساخته‌ای."}
+            {done > 0 ? `${fa(done)} کارت را مرور کردی. ` : ""}
+            {resting ? `${fa(queue.length)} کارت دیگر مانده. می‌توانی بعداً ادامه بدهی.` : nextDue ? `کارت بعدی: ${dateLabel(nextDue)}.` : waiting === 0 ? "هنوز کارتی نساخته‌ای." : ""}
+            {!resting && waiting > 0 ? ` ${fa(waiting)} کارت تازه برای روزهای بعد مانده.` : ""}
           </T>
           <Row>
-            <Btn onPress={() => router.navigate("/")}>بازگشت به امروز</Btn>
-            {deckRow ? <Btn kind="ghost" onPress={() => router.setParams({ deck: undefined })}>همهٔ دسته‌ها</Btn>
-              : next && <Btn kind="ghost" onPress={() => tick((n) => n + 1)}>بررسی دوباره</Btn>}
+            {resting ? (
+              <>
+                <Btn onPress={() => setSat(done)}>ادامه</Btn>
+                <Btn kind="ghost" onPress={() => router.navigate("/")}>فعلاً بس است</Btn>
+              </>
+            ) : (
+              <>
+                <NextStep after="review" />
+                {waiting > 0 && <Btn kind="ghost" onPress={() => setExtra(extra + perDay)}>{fa(Math.min(perDay, waiting))} کارت تازهٔ دیگر</Btn>}
+                {deckRow ? <Btn kind="ghost" onPress={() => router.setParams({ deck: undefined })}>همهٔ دسته‌ها</Btn>
+                  : nextDue && waiting === 0 && <Btn kind="ghost" onPress={() => tick((n) => n + 1)}>بررسی دوباره</Btn>}
+              </>
+            )}
           </Row>
         </Card>
       </Screen>
     );
 
+  const at = done - sat;
+  const total = Math.min(SITTING, at + queue.length);
   const rate = (g: Grade) => run("rate", async () => {
+    // The card leaves first. Saving at once would swap its text in mid air.
+    setLeaving({ id, way: g === 1 ? "again" : "good" });
+    await exitTime();
     if (await recordReview(s, card.id, g, card.due)) setDone((n) => n + 1);
-  }, "امتیاز ذخیره نشد. دوباره انتخاب کن.");
+  }, "امتیاز ذخیره نشد. دوباره انتخاب کن.").finally(() => setLeaving(null));
 
   return (
     <Screen footer={open ? (
@@ -67,20 +93,23 @@ export default function Review() {
         </View>
       </>
     ) : <Btn wide onPress={settled(() => setShown(id))}>پاسخ را نشان بده</Btn>}>
-      <T muted small>{deckRow ? `${deckRow.name} · ` : ""}کارت {fa(done + 1)} از {fa(done + queue.length)}</T>
+      <T muted small>{deckRow ? `${deckRow.name} · ` : ""}کارت {fa(at + 1)} از {fa(total)}</T>
       <View style={{ height: 8, borderRadius: 4, backgroundColor: C.line, overflow: "hidden" }}>
-        <View style={{ height: 8, width: `${(done / (done + queue.length)) * 100}%`, backgroundColor: C.ink }} />
+        <View style={{ height: 8, width: `${(at / total) * 100}%`, backgroundColor: C.ink }} />
       </View>
-      <Card style={{ minHeight: 280, justifyContent: "center", paddingVertical: 32 }}>
-        <Any bold center style={{ fontSize: 22, lineHeight: 38 }}>{card.front}</Any>
-        {open && (
-          <View style={{ marginTop: 24, paddingTop: 24, borderTopWidth: 1, borderTopColor: C.line, gap: 8 }}>
-            <Any bold center style={{ fontSize: 22, lineHeight: 34 }}>{card.back}</Any>
-            {card.fa && <T muted center>{card.fa}</T>}
-            {card.example && <En muted small center>{card.example}</En>}
-          </View>
-        )}
-      </Card>
+      <Deal key={id} leave={leaving?.id === id ? leaving.way : undefined}>
+        <Flip open={open}
+          front={<Card style={FACE}><Any bold center style={{ fontSize: 24, lineHeight: 40 }}>{card.front}</Any></Card>}
+          back={
+            <Card style={FACE}>
+              <Any muted center>{card.front}</Any>
+              <View style={{ height: 1, backgroundColor: C.line, marginVertical: 16 }} />
+              <Any bold center style={{ fontSize: 24, lineHeight: 36 }}>{card.back}</Any>
+              {card.fa && <T muted center>{card.fa}</T>}
+              {card.example && <En muted small center>{card.example}</En>}
+            </Card>
+          } />
+      </Deal>
       {!open && <T muted small center>اول از حافظه جواب بده، بعد پاسخ را ببین.</T>}
     </Screen>
   );
