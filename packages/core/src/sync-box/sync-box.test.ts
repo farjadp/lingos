@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   API, Answers, BOX_EXTRA, BoxError, DEFAULT_MAX_BYTES, ERRORS, FILE_PART, KEPT_FOR_PACKAGES, MAX_BODY, MAX_DEVICES, MAX_FILE, MAX_PACKAGE, MAX_PARTS, NOTICES, NewWord,
-  ROUTES, Requests, WORDS_LIMIT, cardOfWord, checkVectors, connectLink, dropsWord, errorOf, fileContent, findRoute, fromBase64url, inviteId, lockFilePart, lockPackage,
+  ROUTES, Requests, WORDS_LIMIT, cardOfWord, checkVectors, connectLink, dropsWord, errorOf, fileContent, findRoute, fromBase64url, inviteId, lostByRestart, lockFilePart, lockPackage,
   lockRecovery, lockWord, maxBody, mayUse, mediaData, newCode, newCodeNeeded, newDataKey, newId, newInvite, newToken, newVault, newVaultId, nextDay, openFile, openInvite,
-  openPackage, openRecovery, openWord, openWordsKey, prepareFile, readAfter, readCode, readLink, readReplaces, readServer, recoveryProof, splitRecords, startsOver,
+  openPackage, openRecovery, openWord, openWordsKey, prepareFile, readAfter, readCode, readLink, readReplaces, readServer, recoveryProof, splitRecords, startOver,
   storageOf, storedHash, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type Bytes, type CodeKind, type DataKey, type WordsKey,
 } from "./index";
 import { richLines } from "../cardtext";
@@ -228,7 +228,7 @@ describe("recovery and connecting", () => {
     expect(await problem(() => openPackage(crypto, data, vault, "copy", fromBase64url(recoveryBody, 100)))).toBe("cannot_open");
   });
   it("gives a full device the data key", async () => {
-    const { code, invite } = await newInvite(crypto, key, vault, "full");
+    const { code, invite } = await newInvite(crypto, key, vault, "full", 1);
     expect(Requests.invite.safeParse(invite).success).toBe(true);
     expect(invite.wordsKey).toBeUndefined();
     expect(await openInvite(crypto, code, vault, invite.body)).toEqual(key);
@@ -236,7 +236,7 @@ describe("recovery and connecting", () => {
     expect(await problem(() => openInvite(crypto, newCode(crypto, "connect_full"), vault, invite.body))).toBe("cannot_open");
   });
   it("gives an extension a key that opens only words", async () => {
-    const { code, invite } = await newInvite(crypto, key, vault, "words");
+    const { code, invite } = await newInvite(crypto, key, vault, "words", 1);
     expect(Requests.invite.safeParse(invite).success).toBe(true);
     const words = await openInvite(crypto, code, vault, invite.body);
     expect(words).not.toEqual(key);
@@ -379,9 +379,10 @@ describe("the contract", () => {
     for (const bad of [{ ...claim, vaultId: "x" }, { ...claim, recoveryProof: "x" }, { ...claim, recoveryBody: `${claim.recoveryBody}A` }, { ...claim, device: { ...device, name: "a\u202eb" } }, { ...claim, device: { ...device, name: " " } }, { ...claim, setupCode: "short" }, null, []])
       expect(Requests.claim.safeParse(bad).success).toBe(false);
     expect(Requests.connect.safeParse({ inviteId: await inviteId(crypto, newCode(crypto, "connect_full")), device }).success).toBe(true);
-    const { invite } = await newInvite(crypto, key, vault, "words");
+    const { invite } = await newInvite(crypto, key, vault, "words", 1);
     expect(Requests.invite.safeParse({ ...invite, role: "full" }).success).toBe(false);
     expect(Requests.invite.safeParse({ ...invite, wordsKey: undefined }).success).toBe(false);
+    for (const role of ["full", "words"] as const) expect(Requests.invite.safeParse({ ...(await newInvite(crypto, key, vault, role, 1)).invite, recoveryVersion: undefined }).success).toBe(false);
     expect(Answers.claim.safeParse({ token: newToken(crypto), recoveryVersion: 1 }).success).toBe(true);
     expect(Answers.status.safeParse({ app: "other", api: 1, state: "new" }).success).toBe(false);
   });
@@ -395,11 +396,30 @@ describe("the contract", () => {
     expect(Answers.removed.safeParse({ devices: [row] }).success).toBe(false);
     expect([newCodeNeeded(1, 1), newCodeNeeded(1, 2)]).toEqual([false, true]);
   });
+  it("restarts without a question only when this device has everything the server has", () => {
+    const device = { seen: 7, due: false, skipped: [] as number[], files: new Map([["photo", true]]) };
+    const packages = { items: [] as { seq: number; id: string; bytes: number }[], more: false, last: 7 }, words = { keys: [], items: [], more: false };
+    const item = { seq: 8, id: "p", bytes: 1 };
+    expect(lostByRestart(device, { packages, words })).toEqual({ safe: true, readAgain: false, packages: [], files: [], words: 0 });
+    // Right after a recovery: nothing was read yet.
+    expect(lostByRestart({ ...device, seen: 0 }, { packages: { items: [item], more: true, last: 900 }, words })).toMatchObject({ safe: false, readAgain: true, packages: [8] });
+    expect(lostByRestart(device, { packages: { items: [item], more: false, last: 8 }, words })).toMatchObject({ safe: false, packages: [8] });
+    // One that could not be opened here may open on another device, or after an update.
+    expect(lostByRestart({ ...device, skipped: [3] }, { packages, words })).toMatchObject({ safe: false, packages: [3] });
+    // All cards are here, but one picture is not.
+    expect(lostByRestart({ ...device, files: new Map([["photo", true], ["sound", false]]) }, { packages, words })).toMatchObject({ safe: false, files: ["sound"] });
+    expect(lostByRestart(device, { packages, words: { ...words, items: [{ seq: 1, id: "w", deviceId: "d", body: "AAAA" }] } })).toMatchObject({ safe: false, words: 1 });
+    // The server went back, so what this device has seen says nothing about it.
+    expect(lostByRestart(device, { packages: { ...packages, last: 2 }, words })).toMatchObject({ safe: false, readAgain: true });
+    expect(lostByRestart({ ...device, due: true }, { packages, words })).toMatchObject({ safe: false, readAgain: true });
+  });
   it("warns of a thief who changed the recovery code before the owner opens the settings", () => {
     const token = newToken(crypto), me = (recoveryVersion: number) => Answers.me.parse({ deviceId: "d", devices: [], usedBytes: 0, maxBytes: 1, packages: 0, recoveryVersion });
     let known = Answers.claim.parse({ token, recoveryVersion: 1 }).recoveryVersion;
     // The thief was here first, so the first /me already has the thief's number. It warns, and goes on warning.
     for (let i = 0; i < 2; i++) expect(newCodeNeeded(known, me(2).recoveryVersion)).toBe(true);
+    // The owner makes a new code. `from` is the number of the server, or it would always be refused.
+    expect(Requests.recovery.safeParse({ from: me(2).recoveryVersion, recoveryProof: newToken(crypto), recoveryBody: VECTORS.recoveryBody }).success).toBe(true);
     known = Answers.recovery.parse({ recoveryVersion: 3 }).recoveryVersion;
     expect(newCodeNeeded(known, me(3).recoveryVersion)).toBe(false);
     // Every answer that sets the number has it. Without it a device could only take it from /me.
@@ -427,9 +447,18 @@ describe("the contract", () => {
   });
   it("notices a server that lost what this device has already seen (finding 8)", () => {
     const now = new Date("2026-12-28T10:00:00Z"), ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
-    expect([[5, 5], [5, 9], [0, 0], [5, 4], [5, 0]].map(([seen, last]) => startsOver(seen, last, undefined, now))).toEqual([false, false, false, true, true]);
+    const first = { due: false };
+    expect([[5, 5], [5, 9], [0, 0], [5, 4], [5, 0]].map(([seen, last]) => startOver(seen, last, first, now).now)).toEqual([false, false, false, true, true]);
     // At most once a day, also when the clock of the device was wrong before.
-    expect([startsOver(5, 0, ago(1), now), startsOver(5, 0, ago(24), now), startsOver(5, 0, ago(-9999), now), startsOver(5, 5, ago(24), now)]).toEqual([false, true, true, false]);
+    expect([1, 24, -9999].map((h) => startOver(5, 0, { before: ago(h), due: false }, now).now)).toEqual([false, true, true]);
+    expect(startOver(5, 5, { before: ago(24), due: false }, now)).toEqual({ now: false, due: false });
+    // The second time on one day waits. Other devices fill the server again meanwhile, and the next day it still happens, once.
+    let saved = { before: ago(20), due: startOver(5, 0, { before: ago(20), due: false }, now).due };
+    expect(saved.due).toBe(true);
+    saved = { ...saved, due: startOver(5, 8, saved, now).due };
+    const later = new Date(now.getTime() + 5 * 3_600_000), got = startOver(5, 9, saved, later);
+    expect(got).toEqual({ now: true, due: false });
+    expect(startOver(9, 9, { before: later, due: got.due }, later)).toEqual({ now: false, due: false });
     expect(Answers.packages.safeParse({ items: [{ seq: 7, id: "p", bytes: 1 }], more: false, last: 6 }).success).toBe(false);
     expect(Answers.packages.safeParse({ items: [], more: false, last: 0 }).success).toBe(true);
     expect(Answers.packages.safeParse({ items: [], more: false }).success).toBe(false);

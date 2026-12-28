@@ -46,6 +46,7 @@ export const ROUTES = [
   { method: "POST", path: "/empty", access: "open" },
   { method: "GET", path: "/me", access: "full" },
   { method: "DELETE", path: "/me", access: "any" },
+  /** `newInvite`. Compare with `/me` first and warn, as written there. */
   { method: "POST", path: "/invites", access: "full" },
   /**
    * Also deletes the connection codes that device has made. It could have used one, or changed the recovery code, just
@@ -64,10 +65,17 @@ export const ROUTES = [
    *
    * With any other answer, wait and begin again at 1. Never delete the saved key before one of the two has worked: the
    * server may already belong to it.
+   *
+   * A restart deletes everything on the server, so first look at `lostByRestart`. Right after a recovery the server may
+   * hold the only full copy.
+   *
+   * Until the restart a thief is still connected and can do the same. When the thief was faster, no token and no recovery
+   * code works any more. The way back is `/empty` with the setup code and then `/claim`, from a device that still has the
+   * data. So `not_connected` never deletes cards, answers or pictures on a device.
    */
   { method: "POST", path: "/restart", access: "full" },
   { method: "DELETE", path: "/data", access: "full" },
-  /** ?after=<seq>. Look at `startsOver` with each answer. */
+  /** ?after=<seq>. Look at `startOver` with each answer. */
   { method: "GET", path: "/packages", access: "full" },
   /** Bytes. `:id` is the number from the list. 404 when tidying was faster: ask for the list again. */
   { method: "GET", path: "/packages/:id", access: "full" },
@@ -109,6 +117,8 @@ const lockedKey = base64url(chars(32 + BOX_EXTRA), chars(32 + BOX_EXTRA));
 const vaultId = z.string().refine(isVaultId);
 const id = z.string().refine(isId);
 const whole = z.number().int().nonnegative();
+/** Of the recovery code. The first is 1. */
+const version = whole.min(1);
 const time = z.iso.datetime();
 /** Numbers of a list, each larger than the one before. The next page starts after the last, so a wrong order would skip some. */
 const rising = <T>(numberOf: (item: T) => number) => (items: T[]) => items.every((x, i) => i === 0 || numberOf(x) > numberOf(items[i - 1]));
@@ -128,11 +138,14 @@ export const Requests = {
   connect: z.object({ inviteId: hash, device: Device }),
   empty: z.object({ setupCode }),
   invite: z.discriminatedUnion("role", [
-    z.strictObject({ role: z.literal("full"), inviteHash: hash, body: lockedKey }),
-    z.strictObject({ role: z.literal("words"), inviteHash: hash, body: lockedKey, wordsKey: lockedKey }),
+    z.strictObject({ role: z.literal("full"), inviteHash: hash, body: lockedKey, recoveryVersion: version }),
+    z.strictObject({ role: z.literal("words"), inviteHash: hash, body: lockedKey, wordsKey: lockedKey, recoveryVersion: version }),
   ]),
-  /** `from` is the recoveryVersion the device knows. */
-  recovery: z.object({ from: whole, ...recovery }),
+  /**
+   * `from` is the number in the latest `/me`, not the one the device knows. Otherwise the owner could never make a new
+   * code after a thief did. What the device knows changes only with the answer.
+   */
+  recovery: z.object({ from: version, ...recovery }),
   restart: z.object({ vaultId, ...recovery }),
   word: z.object({ id, body: base64url(1, chars(MAX_WORD + BOX_EXTRA)) }),
 };
@@ -141,17 +154,19 @@ export const Requests = {
 export const Answers = {
   status: z.object({ app: z.literal("lingos"), api: z.number().int().positive(), state: z.enum(["no_code", "new", "ready"]) }),
   /** A `recoveryVersion` here, and in `recover`, `connect`, `recovery` and `restart`, becomes the one the device knows. */
-  claim: z.object({ token: hash, recoveryVersion: whole }),
-  recover: z.object({ token: hash, vaultId, recoveryBody: lockedKey, recoveryVersion: whole }),
-  connect: z.object({ token: hash, vaultId, role: z.enum(["full", "words"]), body: lockedKey, recoveryVersion: whole }),
+  claim: z.object({ token: hash, recoveryVersion: version }),
+  /** The version of the code that was used, so it is the current one. */
+  recover: z.object({ token: hash, vaultId, recoveryBody: lockedKey, recoveryVersion: version }),
+  /** The version the inviting device knew. The server's own may be a thief's, and the new device would never notice. */
+  connect: z.object({ token: hash, vaultId, role: z.enum(["full", "words"]), body: lockedKey, recoveryVersion: version }),
   /** Here and in `removed`, only compare `recoveryVersion` with `newCodeNeeded`. Never save it. */
-  me: z.object({ deviceId: id, devices, usedBytes: whole, maxBytes: whole, packages: whole, recoveryVersion: whole }),
+  me: z.object({ deviceId: id, devices, usedBytes: whole, maxBytes: whole, packages: whole, recoveryVersion: version }),
   /** Only with the error `already_used`, for whoever has the code: it says which device was faster. */
   used: z.object({ error: z.literal("already_used"), by: name }),
   invite: z.object({ expiresAt: time }),
-  removed: z.object({ devices, recoveryVersion: whole }),
-  recovery: z.object({ recoveryVersion: whole }),
-  restart: z.object({ token: hash, recoveryVersion: whole }),
+  removed: z.object({ devices, recoveryVersion: version }),
+  recovery: z.object({ recoveryVersion: version }),
+  restart: z.object({ token: hash, recoveryVersion: version }),
   /** `last` is the highest number ever given, also when that package is gone. */
   packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT).refine(rising((p: { seq: number }) => p.seq)), more: z.boolean(), last: whole })
     .refine((p) => p.last >= (p.items.at(-1)?.seq ?? 0)),
@@ -186,11 +201,45 @@ export function readReplaces(text: string | null): number[] | undefined {
  * The server knows less than this device has already seen: it was emptied or an old state came back. The device then
  * reads from zero and sends all its records again. Otherwise it would skip everything up to the number it remembers.
  *
- * `before` is when this device last did so. At most once a day, or a server that answers wrongly would make it send
- * everything again and again. Until then it goes on as usual.
+ * At most once a day, or a server that answers wrongly would make it send everything again and again. When it has to
+ * wait, `due` is saved: other devices may bring `last` above `seen` again before the day is over, and then nothing else
+ * would show that this server is missing something. Until then the device goes on as usual.
+ *
+ * Save the result in one step. With `now` also save that `seen` is 0, that every record has to be sent, and `before`.
  */
-export const startsOver = (seen: number, last: number, before: Date | undefined, now: Date) =>
-  last < seen && (!before || Math.abs(now.getTime() - before.getTime()) >= 86_400_000);
+export function startOver(seen: number, last: number, saved: { before?: Date; due: boolean }, now: Date): { now: boolean; due: boolean } {
+  const needed = saved.due || last < seen;
+  const waited = !saved.before || Math.abs(now.getTime() - saved.before.getTime()) >= 86_400_000;
+  return { now: needed && waited, due: needed && !waited };
+}
+
+/**
+ * What a restart would delete and this device does not have. Ask the server right before, and restart without a question
+ * only when `safe`. Otherwise show what is missing and let the person decide: first get it, or restart without it, which
+ * may be right when a thief is connected.
+ */
+export function lostByRestart(device: {
+  seen: number;
+  /** From `startOver`. */
+  due: boolean;
+  /** Packages that did not open or were not saved here, by number: `newer_box`, `cannot_open`, `damaged` and so on. */
+  skipped: readonly number[];
+  /** Every picture and sound that any card or record here names, and whether its content is on this device. */
+  files: Iterable<readonly [id: string, here: boolean]>;
+}, server: {
+  /** `GET /packages?after=<seen>` */
+  packages: z.infer<(typeof Answers)["packages"]>;
+  /** `GET /words?after=0`. A restart deletes waiting words too. */
+  words: z.infer<(typeof Answers)["words"]>;
+}) {
+  const { items, more, last } = server.packages;
+  const files = [...device.files].filter(([, here]) => !here).map(([id]) => id);
+  const packages = [...new Set([...device.skipped, ...items.map((p) => p.seq)])];
+  /** Then the packages here do not say what the server has, or there are more than the ones named. */
+  const readAgain = more || device.due || last < device.seen;
+  const words = server.words.items.length;
+  return { safe: !readAgain && !packages.length && !files.length && !words, readAgain, packages, files, words };
+}
 /**
  * Compare with every `/me` and after every removal, and warn at once: somebody else has made a new recovery code, so the
  * one on paper no longer works. It may have been a thief.

@@ -281,18 +281,21 @@ export const inviteId = async (crypto: BoxCrypto, code: Code<"connect_full" | "c
  */
 export const storedHash = async (crypto: BoxCrypto, what: "token" | "recovery" | "invite" | "setup", value: string) => toBase64url(await derive(crypto, `stored/${what}`, value));
 
-export interface Invite { inviteHash: string; role: Role; body: string; wordsKey?: string }
+export interface Invite { inviteHash: string; role: Role; body: string; wordsKey?: string; recoveryVersion: number }
 
 /**
  * One new device. A full device gets the data key. An extension gets a new key that only locks words, and the data key
  * locks a copy of it for the other devices, tied to `inviteHash`.
+ *
+ * `recoveryVersion` is the one this device knows, never the one in `/me`. Ask for `/me` first, and when `newCodeNeeded`
+ * says so, warn before making the invite. The new device begins with this number, so it notices a change by a thief too.
  */
-export async function newInvite<R extends Role>(crypto: BoxCrypto, dataKey: DataKey, vaultId: string, role: R): Promise<{ code: Code<(typeof kindOf)[R]>; invite: Invite }> {
+export async function newInvite<R extends Role>(crypto: BoxCrypto, dataKey: DataKey, vaultId: string, role: R, recoveryVersion: number): Promise<{ code: Code<(typeof kindOf)[R]>; invite: Invite }> {
   const code = newCode(crypto, kindOf[role]) as Code<(typeof kindOf)[R]>;
   const inviteHash = await storedHash(crypto, "invite", await inviteId(crypto, code));
   const key = role === "words" ? (randomBytes(crypto, KEY) as Bytes) : dataKey;
   const body = await lockKey(crypto, await connectKey(crypto, code), `invite-${role}`, vaultId, "key", key);
-  return { code, invite: { inviteHash, role, body, ...(role === "words" && { wordsKey: await lockKey(crypto, dataKey, "words-key", vaultId, inviteHash, key) }) } };
+  return { code, invite: { inviteHash, role, body, recoveryVersion, ...(role === "words" && { wordsKey: await lockKey(crypto, dataKey, "words-key", vaultId, inviteHash, key) }) } };
 }
 
 /** The code decides the role, not the server's answer. */
@@ -338,7 +341,8 @@ export async function openWord(crypto: BoxCrypto, key: WordsKey, vaultId: string
  * next ones have room. Everything else may work later, for example after an update of the app.
  *
  * `removed`: the extension is no longer in the list of devices. Then nothing that does not open may stay, or a stolen
- * extension could fill the inbox for good. `no_crypto` says something about this device and not about the word.
+ * extension could fill the inbox for good. Ask for the words first and for the list of devices after that. The other way
+ * round, an extension that was connected in between would look removed. `no_crypto` says something about this device and not about the word.
  */
 export const dropsWord = (e: unknown, removed: boolean) =>
   e instanceof BoxError && (e.code === "damaged" || e.code === "cannot_open" || (removed && (e.code === "newer_box" || e.code === "too_large")));
