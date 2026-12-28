@@ -1,4 +1,4 @@
-import { dayKey, perDayOf, todayPlan, weekPlan } from "@lingos/core";
+import { allWords, dayKey, perDayOf, todayPlan, weekPlan } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 
@@ -26,13 +26,13 @@ export const recentReviews = () => db.reviews.where("reviewedAt").above(new Date
 
 export function useToday() {
   return useLiveQuery(async () => {
-    const [cards, reviews, situations, exercises, attempts, content, known, perDay, met, focusRow, everReviewed] = await Promise.all([
+    const [cards, reviews, situations, exercises, attempts, content, known, perDay, met, focusRow, everReviewed, mine] = await Promise.all([
       db.cards.toArray(), recentReviews(), db.situations.toArray(), db.exercises.toArray(), db.attempts.toArray(),
       db.cache.get("content"), getKnown(), getPerDay(),
-      db.meta.get("wordsDay"), db.meta.get("focus"), db.reviews.count(),
+      db.meta.get("wordsDay"), db.meta.get("focus"), db.reviews.count(), db.meta.get("myWords"),
     ]);
     const focus = typeof focusRow?.value === "string" ? focusRow.value : "";
-    const data = { cards, reviews, situations, exercises, attempts, known, wordsDay: met?.value, words: content?.value.word ?? [] };
+    const data = { cards, reviews, situations, exercises, attempts, known, wordsDay: met?.value, words: allWords(content?.value.word ?? [], mine?.value) };
     const plan = todayPlan(data, { perDay, focus });
     const href = { review: "/review", words: "/words/new", practice: plan.exercise ? `/practice/run?id=${plan.exercise.id}` : "/practice" };
     return {

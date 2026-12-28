@@ -1,6 +1,7 @@
 import type { Published } from "./content";
 import { dayKey } from "./format";
 import { isTooSoon } from "./learn";
+import { isMine } from "./mywords";
 import { normalize } from "./text";
 import type { Attempt, Card, Exercise, ReviewEvent, Situation } from "./types";
 
@@ -72,7 +73,7 @@ export function wordStates(words: Published<"word">[], cards: Card[], known: str
 }
 
 const FREQUENCY_ORDER = { common: 0, occasional: 1, rare: 2 };
-/** New words to meet today: common ones first. */
+/** New words to meet today: the learner's own first, then common ones. */
 export function newWords(
   words: Published<"word">[],
   states: Map<string, WordState>,
@@ -83,7 +84,7 @@ export function newWords(
   const added = cards.filter((c) => c.source === "word" && c.sourceId && today(c.createdAt, now)).length;
   const left = words
     .filter((w) => states.get(w.id) === "new" && (!o.topic || w.topic === o.topic))
-    .sort((a, b) => FREQUENCY_ORDER[a.frequency] - FREQUENCY_ORDER[b.frequency]);
+    .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || FREQUENCY_ORDER[a.frequency] - FREQUENCY_ORDER[b.frequency]);
   const room = Math.max(0, o.perDay + (o.extra ?? 0) - added);
   return { words: left.slice(0, room), added, left: left.length };
 }

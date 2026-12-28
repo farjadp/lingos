@@ -229,6 +229,26 @@ try {
   ok("a failed turn keeps the text and saves nothing", (await box("جواب تو").inputValue()) === "Second try." && (await db()).messages.length === 3);
   ai.down = false;
 
+  // ---------- The learner's own words ----------
+  await go("/add-word");
+  await box("واژه یا عبارت انگلیسی").fill("workaround");
+  await box("معنی فارسی").fill("راه‌حل موقت");
+  await btn("افزودن واژه").click();
+  await see("«workaround» اضافه شد");
+  await p.getByText("چند واژه با هم").filter({ visible: true }).first().click();
+  await box("هر واژه در یک خط، بعد معنی‌اش").fill("scope: دامنهٔ کار\nfollow up: پیگیری کردن\nnothing");
+  await see("خط ۳");
+  await shot("add-words");
+  await btn("افزودن ۲ واژه").click();
+  await see("۲ واژه اضافه شد");
+  await go("/words");
+  await box("فارسی یا انگلیسی").fill("scope");
+  await see("دامنهٔ کار");
+  await shot("my-word");
+  await btn("حذف").click();
+  await p.waitForFunction(() => JSON.parse(JSON.parse(localStorage.getItem("lingos-mobile")).meta.myWords).value.length === 2);
+  ok("own words are added and deleted on the phone", true);
+
   // ---------- Speaking in place of typing ----------
   await go("/capture");
   const heard = ai.voice.length;
@@ -368,7 +388,7 @@ try {
   // ---------- Every screen at a narrow width ----------
   await p.setViewportSize({ width: 360, height: 740 });
   const bad = [];
-  for (const u of ["/", "/practice", "/review", "/words", "/new-words", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/review", "/words", "/new-words", "/add-word", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
     await go(u);
     await p.locator("[role=button]").first().waitFor();
     await p.waitForTimeout(150);

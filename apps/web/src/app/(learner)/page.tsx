@@ -66,6 +66,7 @@ export default function Today() {
       </div>
 
       <div className="row between section-sm">
+        <Link className="link" href="/words/add"><Plus size={18} aria-hidden />واژهٔ تازه</Link>
         {next ? <Link className="link" href="/capture"><Plus size={18} aria-hidden />ثبت لحظه‌ای از کار امروز</Link> : <Link className="link" href="/practice">یک تمرین دیگر</Link>}
         {(days ?? 0) > 1 && <span className="muted small flame"><Flame size={18} aria-hidden />{fa(days!)} روز پشت سر هم تمرین</span>}
       </div>

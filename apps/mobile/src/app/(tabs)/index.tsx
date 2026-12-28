@@ -72,6 +72,7 @@ export default function Today() {
         </Card>
       )}
       <Row between>
+        <Btn kind="quiet" Icon={Plus} onPress={() => router.push("/add-word")}>واژهٔ تازه</Btn>
         {next ? <Btn kind="quiet" Icon={Plus} onPress={() => router.push("/capture")}>ثبت لحظه‌ای از کار امروز</Btn>
           : <Btn kind="quiet" onPress={() => router.navigate("/practice")}>یک تمرین دیگر</Btn>}
         {days > 1 && <Row><Flame size={18} color={C.muted} /><T muted small>{fa(days)} روز پشت سر هم</T></Row>}

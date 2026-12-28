@@ -365,6 +365,42 @@ try {
   await p.waitForSelector(".steps");
   ok("the words step of today is done", (await p.locator(".steps li.done", { hasText: "واژه‌های تازه" }).count()) === 1);
 
+  // The learner adds words without the admin: one, then a list, then changes and deletes one.
+  await p.goto(`${B}/words`);
+  await p.fill("#q", "workaround");
+  await p.click("text=خودت اضافه‌اش کن");
+  await p.waitForSelector("#headword");
+  ok("the search text is already in the form", (await p.inputValue("#headword")) === "workaround");
+  await p.fill("#fa", "راه‌حل موقت");
+  await p.click("button:has-text('افزودن واژه')");
+  await p.waitForSelector("text=اضافه شد");
+  await shot(p, "web-add-word");
+  await p.click("text=چند واژه با هم");
+  await p.fill("#many", "scope: دامنهٔ کار\nfollow up - پیگیری کردن - I will follow up.\nworkaround: تکراری\nnothing");
+  await p.waitForSelector("text=خط ۴");
+  await shot(p, "web-add-words");
+  await p.click("button:has-text('افزودن ۲ واژه')");
+  await p.waitForSelector("text=۲ واژه اضافه شد");
+  await p.goto(`${B}/words/new?more=1`);
+  ok("own words come first", ["workaround", "scope", "follow up"].includes(await p.innerText("main h1")));
+  await p.goto(`${B}/words`);
+  await p.fill("#q", "");
+  await p.selectOption("select", "واژه‌های من");
+  await p.waitForFunction(() => document.querySelectorAll(".fold").length === 3);
+  await p.locator(".fold-head", { hasText: "scope" }).click();
+  await p.click("text=افزودن به مرور");
+  await p.waitForSelector("text=به دستهٔ «واژه‌ها» اضافه شد");
+  const withCard = await count("cards");
+  await shot(p, "web-my-word");
+  await p.click("text=ویرایش");
+  await p.fill("#fa", "محدودهٔ پروژه");
+  await p.click("text=ذخیرهٔ تغییر");
+  await p.locator(".fold", { hasText: "محدودهٔ پروژه" }).waitFor();
+  await p.locator(".fold-head", { hasText: "scope" }).click();
+  await p.locator(".fold-body").getByText("حذف", { exact: true }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
+  ok("own words can be changed and deleted, with their card", (await count("cards")) === withCard - 1);
+
   // A moment from work, saved with one sentence.
   await p.goto(`${B}/capture`);
   await p.fill("#text", "می‌خواستم بگویم زمان کم است.");

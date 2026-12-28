@@ -9,6 +9,7 @@ export * from "./id";
 export * from "./ai";
 export * from "./sync";
 export * from "./learn";
+export * from "./mywords";
 export * from "./plan";
 export * from "./stats";
 export { DEFAULT_CONTENT } from "./default-content";

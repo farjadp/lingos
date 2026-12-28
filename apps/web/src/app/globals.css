@@ -1001,6 +1001,10 @@ details.card > summary {
   flex: 1;
 }
 
+.preview {
+  margin: 0 0 16px;
+}
+
 /* The plan of the week */
 .week {
   list-style: none;

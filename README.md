@@ -81,9 +81,11 @@ Review, practice and the word list work with no server. Every text field has a m
 
 Answers, cards and chats stay in your browser or phone. There is no automatic sync: move them with a backup file from Settings. The server keeps only shared content, settings and AI usage counts. Text and photos are sent to an AI provider only when you press the button for it. Speech to text on the web uses your browser's own service when it has one. If not, the recording goes to your server and then to the AI provider, only after you press the microphone. LingOS does not keep the sound.
 
-## Many words at once
+## Add words
 
-In the admin word list, open the table import and paste a CSV with `headword,pos,fa,definition,example,exampleFa,topic`. Rows come in as drafts, so you can check and publish them together. Learners still meet only 5 to 20 new words a day.
+In the app, open Words and choose "واژهٔ تازه". Add one word with its meaning, or paste a list with one word on each line, such as `deadline: مهلت`. These words stay on your device and come before the ready-made ones.
+
+Words for everyone come from the admin panel. In the admin word list, open the table import and paste a CSV with `headword,pos,fa,definition,example,exampleFa,topic`. Rows come in as drafts, so you can check and publish them together. Learners still meet only 5 to 20 new words a day.
 
 ## Project
 

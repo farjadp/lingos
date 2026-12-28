@@ -1,4 +1,4 @@
-import { DEFAULT_CONTENT, emptyBundle, parseBundle, planSync, type ContentBundle } from "@lingos/core";
+import { allWords, DEFAULT_CONTENT, emptyBundle, parseBundle, planSync, type ContentBundle } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 
@@ -66,5 +66,8 @@ export async function showHiddenAgain() {
 
 const EMPTY = emptyBundle();
 export function useContent(): ContentBundle {
-  return useLiveQuery(async () => (await db.cache.get("content"))?.value ?? EMPTY, [], EMPTY);
+  return useLiveQuery(async () => {
+    const c = (await db.cache.get("content"))?.value ?? EMPTY;
+    return { ...c, word: allWords(c.word, (await db.meta.get("myWords"))?.value) };
+  }, [], EMPTY);
 }

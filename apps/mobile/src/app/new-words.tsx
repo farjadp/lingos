@@ -72,7 +72,7 @@ export default function NewWords() {
         <En bold center style={{ fontSize: 32, lineHeight: 44 }}>{w.headword}</En>
         <Row style={{ justifyContent: "center" }}>{w.ipa ? <En muted>{w.ipa}</En> : null}<Speak text={w.headword} /></Row>
         <T bold center style={{ fontSize: 22, lineHeight: 38 }}>{w.fa.join("، ")}</T>
-        <Quote><En>{w.example}</En><T muted small>{w.exampleFa}</T></Quote>
+        {w.example !== "" && <Quote><En>{w.example}</En>{w.exampleFa !== "" && <T muted small>{w.exampleFa}</T>}</Quote>}
         {w.synonyms[0] && <T muted small><Mix>{w.synonyms[0].word}</Mix>: {w.synonyms[0].difference}</T>}
       </Card>
       </Deal>

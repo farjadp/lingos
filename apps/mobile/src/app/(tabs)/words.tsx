@@ -1,14 +1,14 @@
 import {
-  fa, FREQUENCY_FA, newWords, normalize, ROWS, sameSpelling, searchWords, WORD_STATE_FA, WORD_STATES, wordCard, wordStates, wordTopics,
+  fa, FREQUENCY_FA, isMine, newWords, normalize, ROWS, sameSpelling, searchWords, WORD_STATE_FA, WORD_STATES, wordCard, wordStates, wordTopics,
   type Published, type WordState,
 } from "@lingos/core";
 import { router } from "expo-router";
 import { useDeferredValue, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Camera, Languages } from "@/icons";
+import { Camera, Languages, Plus } from "@/icons";
 import { NOT_SAVED, useApp, useContent, useJob, useStore } from "@/lib/app";
-import { getKnown, getPerDay, saveToDeck, setKnown } from "@/lib/data";
-import { speak } from "@/lib/device";
+import { getKnown, getPerDay, removeMyWord, saveToDeck, setKnown } from "@/lib/data";
+import { ask, speak } from "@/lib/device";
 import { Btn, Card, Chips, En, Field, Fold, H1, H2, Items, Mix, Problem, Quote, Row, Rows, Screen, Speak, T, Tag } from "@/ui";
 
 function Spelling({ word }: { word: string }) {
@@ -43,11 +43,11 @@ function Word({ w, state, open }: { w: Published<"word">; state: WordState; open
         </Row>
       </Row>
       {w.ipa && <En muted small>{w.ipa}</En>}
-      <Row style={{ marginVertical: 8 }}><Tag><Mix>{w.pos}</Mix></Tag><Tag>{FREQUENCY_FA[w.frequency]}</Tag></Row>
+      {!isMine(w) && <Row style={{ marginVertical: 8 }}><Tag><Mix>{w.pos}</Mix></Tag><Tag>{FREQUENCY_FA[w.frequency]}</Tag></Row>}
       {w.frequencyNote && <T muted small>{w.frequencyNote}</T>}
       <T bold>{w.fa.join("، ")}</T>
-      <En muted>{w.definition}</En>
-      <Quote><En>{w.example}</En><T muted small>{w.exampleFa}</T></Quote>
+      {w.definition !== "" && <En muted>{w.definition}</En>}
+      {w.example !== "" && <Quote><En>{w.example}</En>{w.exampleFa !== "" && <T muted small>{w.exampleFa}</T>}</Quote>}
       {w.synonyms.length > 0 && (
         <>
           <H2>فرقش با کلمه‌های نزدیک</H2>
@@ -66,6 +66,14 @@ function Word({ w, state, open }: { w: Published<"word">; state: WordState; open
         {state === "learning" && msg === "" && <T muted small>در مرور تو هست.</T>}
         <Spelling word={w.headword} />
       </Row>
+      {isMine(w) && (
+        <Row>
+          <Btn kind="quiet" onPress={() => router.push({ pathname: "/add-word", params: { id: w.id } })}>ویرایش</Btn>
+          <Btn kind="quiet" danger disabled={!!job} onPress={() => run("del", async () => {
+            if (await ask(`«${w.headword}» حذف شود؟`, "کارت و سابقهٔ مرورش هم حذف می‌شود.", "حذف")) await removeMyWord(store, w.id);
+          }, "حذف نشد. دوباره امتحان کن.")}>حذف</Btn>
+        </Row>
+      )}
       {msg !== "" && <T small alert>{msg}</T>}
       <Problem>{error}</Problem>
     </View>
@@ -101,10 +109,11 @@ export default function Words() {
     <Screen>
       <Row between>
         <H1>واژه‌ها</H1>
-        <Row>
+        <Btn kind="ghost" Icon={Plus} onPress={() => router.push("/add-word")}>واژهٔ تازه</Btn>
+      </Row>
+      <Row>
           <Btn kind="quiet" Icon={Languages} onPress={() => router.push("/translate")}>چطور بگویم؟</Btn>
           <Btn kind="quiet" Icon={Camera} onPress={() => router.push("/photo")}>از روی عکس</Btn>
-        </Row>
       </Row>
       <Field voice={["fa", "en"]} label="فارسی یا انگلیسی" value={text} onChangeText={find} autoCapitalize="none" autoCorrect={false} placeholder="مثلاً: عملی یا viable" />
       {!q && fresh.left > 0 && (
@@ -116,11 +125,12 @@ export default function Words() {
       )}
       {!q && <Chips label="وضعیت" value={state} onChange={(v) => { setState(v); setOpenId(null); setShown(ROWS); }}
         options={[{ v: "all" as const, t: "همه", n: inTopic.length }, ...WORD_STATES.map((v) => ({ v, t: WORD_STATE_FA[v], n: inTopic.filter((w) => states.get(w.id) === v).length }))]} />}
-      {!q && topics.length > 1 && <Chips label="موضوع" value={about} onChange={(v) => { setTopic(v); setOpenId(null); setShown(ROWS); }}
+      {!q && topics.length > 0 && <Chips label="موضوع" value={about} onChange={(v) => { setTopic(v); setOpenId(null); setShown(ROWS); }}
         options={[{ v: "", t: "همهٔ موضوع‌ها" }, ...topics.map((t) => ({ v: t, t }))]} />}
       {q !== "" && list.length === 0 && (
         <Card>
           <T style={{ marginBottom: 8 }}>این کلمه هنوز در واژه‌نامه نیست.</T>
+          <Btn onPress={() => router.push({ pathname: "/add-word", params: { text: q } })}>خودت اضافه‌اش کن</Btn>
           <Btn kind="ghost" onPress={() => router.push({ pathname: "/translate", params: { text: q } })}>در ترجمه ببین</Btn>
         </Card>
       )}

@@ -1,6 +1,6 @@
 import {
-  dayKey, DEFAULT_CONTENT, makeDump, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid,
-  type Attempt, type Card, type ContentBundle, type Dump, type Grade,
+  dayKey, DEFAULT_CONTENT, makeDump, meanings, myWords, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid, wordCard,
+  type Attempt, type Card, type ContentBundle, type Dump, type Grade, type MyWordInput, type Word,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
 
@@ -113,6 +113,27 @@ export const setKnown = (s: Store, id: string, known: boolean) =>
   s.mutate((tx) => {
     const rest = knownIn(tx).filter((x) => x !== id);
     tx.put("meta", { key: "knownWords", value: known ? [...rest, id] : rest });
+  });
+/** Words the learner adds. They stay on the phone and go into the backup file. */
+const mineIn = (tx: Pick<Tx, "get">) => myWords(tx.get("meta", "myWords")?.value);
+export const addMyWords = (s: Store, words: Word[]) =>
+  s.mutate((tx) => tx.put("meta", { key: "myWords", value: [...mineIn(tx), ...words] }));
+/** The card made from the word changes with it. Its review history stays. */
+export const changeMyWord = (s: Store, id: string, f: MyWordInput) =>
+  s.mutate((tx) => {
+    const old = mineIn(tx).find((w) => w.id === id);
+    if (!old) return;
+    const w = { ...old, headword: f.headword.trim(), fa: meanings(f.fa), example: f.example?.trim() ?? "" };
+    tx.put("meta", { key: "myWords", value: mineIn(tx).map((x) => (x.id === id ? w : x)) });
+    const card = wordCard(w);
+    tx.put("cards", ...tx.all("cards").filter((c) => c.sourceId === id).map((c) => ({ ...c, front: card.front, back: card.back, example: card.example || undefined })));
+  });
+export const removeMyWord = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    tx.put("meta", { key: "myWords", value: mineIn(tx).filter((w) => w.id !== id) });
+    const cards = new Set(tx.all("cards").filter((c) => c.sourceId === id).map((c) => c.id));
+    tx.del("reviews", ...tx.all("reviews").filter((r) => cards.has(r.cardId)).map((r) => r.id));
+    tx.del("cards", ...cards);
   });
 export const metNewWords = (s: Store) => s.mutate((tx) => tx.put("meta", { key: "wordsDay", value: dayKey(new Date()) }));
 

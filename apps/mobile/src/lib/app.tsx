@@ -1,4 +1,4 @@
-import { callAi, DEFAULT_CONTENT, emptyBundle, parseBundle, partnerSchema, CUSTOM_PARTNER_ID,
+import { allWords, callAi, DEFAULT_CONTENT, emptyBundle, parseBundle, partnerSchema, CUSTOM_PARTNER_ID,
   type AiReply, type AiRequest, type AiTask, type ContentBundle, type Published } from "@lingos/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { applyContent } from "./data";
@@ -80,7 +80,12 @@ export function useStore(): Store {
 }
 
 const EMPTY = emptyBundle();
-export const useContent = () => useStore().get("cache", "content")?.value ?? EMPTY;
+export function useContent() {
+  const s = useStore();
+  const c = s.get("cache", "content")?.value ?? EMPTY;
+  const mine = s.get("meta", "myWords")?.value;
+  return useMemo(() => ({ ...c, word: allWords(c.word, mine) }), [c, mine]);
+}
 
 export function usePartners(): Published<"partner">[] {
   const s = useStore();

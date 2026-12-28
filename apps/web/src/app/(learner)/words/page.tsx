@@ -1,10 +1,11 @@
 "use client";
 
 import {
-  fa, FREQUENCY_FA, newWords, normalize, ROWS, sameSpelling, searchWords, WORD_STATE_FA, WORD_STATES, wordCard, wordStates, wordTopics,
+  fa, FREQUENCY_FA, isMine, newWords, normalize, ROWS, sameSpelling, searchWords, WORD_STATE_FA, WORD_STATES, wordCard, wordStates, wordTopics,
   type Published, type WordState,
 } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useMemo, useState } from "react";
 import En from "@/components/En";
@@ -16,6 +17,7 @@ import { useContent } from "@/lib/content";
 import { db } from "@/lib/db";
 import { getKnown, getPerDay, setKnown } from "@/lib/plan";
 import { canSpeak, speak } from "@/lib/speech";
+import { removeMyWord } from "@/lib/words";
 
 function Spelling({ word }: { word: string }) {
   const [text, setText] = useState("");
@@ -49,14 +51,13 @@ function Detail({ w, state, open }: { w: Published<"word">; state: WordState; op
         <SpeakButton text={w.headword} />
       </div>
       <div className="row">
-        <span className="tag"><En>{w.pos}</En></span>
-        <span className="tag">{FREQUENCY_FA[w.frequency]}</span>
+        {!isMine(w) && <><span className="tag"><En>{w.pos}</En></span><span className="tag">{FREQUENCY_FA[w.frequency]}</span></>}
         {w.topic && <span className="tag">{w.topic}</span>}
         {w.frequencyNote && <span className="muted small">{w.frequencyNote}</span>}
       </div>
       <p className="section-sm"><b>{w.fa.join("، ")}</b></p>
-      <En block className="muted">{w.definition}</En>
-      <div className="quote section-sm"><En block>{w.example}</En><div className="muted small">{w.exampleFa}</div></div>
+      {w.definition && <En block className="muted">{w.definition}</En>}
+      {w.example && <div className="quote section-sm"><En block>{w.example}</En><div className="muted small">{w.exampleFa}</div></div>}
       {w.synonyms.length > 0 && (
         <>
           <h3 className="section-sm">فرقش با کلمه‌های نزدیک</h3>
@@ -79,6 +80,14 @@ function Detail({ w, state, open }: { w: Published<"word">; state: WordState; op
         {state === "known" && <button className="btn quiet" onClick={() => setKnown(w.id, false)}>هنوز بلد نیستم</button>}
         <span role="status" className="small">{msg}</span>
       </div>
+      {isMine(w) && (
+        <div className="row">
+          <Link className="btn quiet" href={`/words/add?id=${w.id}`}>ویرایش</Link>
+          <button className="btn quiet danger" onClick={() => {
+            if (confirm(`«${w.headword}» حذف شود؟ کارت و سابقهٔ مرورش هم حذف می‌شود.`)) removeMyWord(w.id).catch(() => setMsg("حذف نشد. دوباره امتحان کن."));
+          }}>حذف</button>
+        </div>
+      )}
       {canSpeak() && <Spelling word={w.headword} />}
     </>
   );
@@ -115,7 +124,10 @@ export default function Words() {
   return (
     <>
       <WordTabs />
-      <h1>واژه‌ها</h1>
+      <div className="row between">
+        <h1>واژه‌ها</h1>
+        <Link className="btn ghost" href="/words/add"><Plus size={18} aria-hidden />واژهٔ تازه</Link>
+      </div>
       <Search id="q" label="جست‌وجوی واژه" value={f.q} onChange={find} />
 
       {!q.trim() && fresh.left > 0 && (
@@ -134,7 +146,7 @@ export default function Words() {
         <div className="filters">
           <Chips label="وضعیت" value={f.state} onChange={(state) => { setOpenId(null); setF({ state, rows: ROWS }); }}
             options={[{ v: "all" as const, t: "همه", n: inTopic.length }, ...WORD_STATES.map((s) => ({ v: s, t: WORD_STATE_FA[s], n: count(s) }))]} />
-          {topics.length > 1 && (
+          {topics.length > 0 && (
             <select aria-label="موضوع" value={topic} onChange={(e) => { setOpenId(null); setF({ topic: e.target.value, rows: ROWS }); }}>
               <option value="">همهٔ موضوع‌ها</option>
               {topics.map((t) => <option key={t}>{t}</option>)}
@@ -146,6 +158,7 @@ export default function Words() {
       {q.trim() && list.length === 0 && (
         <div className="card">
           <p>این کلمه هنوز در واژه‌نامه نیست.</p>
+          <Link className="btn" href={`/words/add?text=${encodeURIComponent(q.trim())}`}>خودت اضافه‌اش کن</Link>{" "}
           <Link className="btn ghost" href={`/translate?text=${encodeURIComponent(q.trim())}`}>در ترجمه ببین</Link>
         </div>
       )}

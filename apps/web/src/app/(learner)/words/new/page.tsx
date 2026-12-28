@@ -1,6 +1,6 @@
 "use client";
 
-import { fa, newWords, wordCard, wordStates, type Published } from "@lingos/core";
+import { allWords, fa, newWords, wordCard, wordStates, type Published } from "@lingos/core";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -27,7 +27,7 @@ function NewWords() {
 
   useEffect(() => {
     (async () => {
-      const all = (await db.cache.get("content"))?.value.word ?? [];
+      const all = allWords((await db.cache.get("content"))?.value.word ?? [], (await db.meta.get("myWords"))?.value);
       const cards = await db.cards.toArray();
       const perDay = await getPerDay();
       const known = await getKnown();
@@ -90,7 +90,7 @@ function NewWords() {
         <h1><En>{w.headword}</En></h1>
         <div className="row middle">{w.ipa && <En className="muted">{w.ipa}</En>}<SpeakButton text={w.headword} /></div>
         <p className="big">{w.fa.join("، ")}</p>
-        <div className="quote"><En block>{w.example}</En><div className="muted small">{w.exampleFa}</div></div>
+        {w.example && <div className="quote"><En block>{w.example}</En><div className="muted small">{w.exampleFa}</div></div>}
         {w.synonyms[0] && <p className="muted small section-sm"><En>{w.synonyms[0].word}</En>: {w.synonyms[0].difference}</p>}
       </section>
       </div>
