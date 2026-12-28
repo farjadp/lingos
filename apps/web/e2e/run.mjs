@@ -713,11 +713,10 @@ try {
   for (let i = 0; i < 6; i++) {
     await x.setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${i}` });
     await x.fill("#password", `guess ${i}`);
-    const done = x.waitForResponse((r) => r.request().method() === "POST");
     await x.click("button:has-text('ورود')");
-    // Not `finished()`: it sometimes never comes, and it has no time limit. The button waits for the whole answer.
-    await done;
-    await x.waitForSelector("button:has-text('ورود'):enabled");
+    // The form empties the field together with showing its answer, so an older message is never read.
+    // Not response.finished(): Next cancels the stream once it has the answer, and then that never settles.
+    await x.waitForFunction(() => !document.querySelector("#password").value && !document.querySelector("form button").disabled);
     answers.push(await x.locator("[role=alert].error").innerText());
   }
   ok("a made-up address gives no extra tries", answers.slice(0, 5).every((t) => t.includes("درست نیست")) && answers[5].includes("تلاش‌ها زیاد شد"));
