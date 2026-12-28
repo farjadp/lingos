@@ -43,7 +43,7 @@ describe("health check", () => {
     vi.mocked(getDb).mockResolvedValue(fake(async () => []));
     expect((await GET()).status).toBe(503);
   });
-  it("fails on a hosted server that fell back to the local database", async () => {
+  it("fails in a container that fell back to the local database", async () => {
     vi.mocked(getDb).mockResolvedValue(fake(async () => [{}], "local"));
     expect((await GET()).status).toBe(200);
     vi.stubEnv("LINGOS_REQUIRE_POSTGRES", "1");
