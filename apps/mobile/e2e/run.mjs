@@ -175,7 +175,7 @@ try {
   await a0.goto(`${SERVER}/admin/ai`);
   for (const k of ["chat", "analysis", "vision"]) await a0.fill(`#${k}-m`, "test-model");
   await a0.check("input[type=checkbox]");
-  await a0.click("button:text-is('ذخیره')");
+  await a0.click(".savebar button");
   await a0.waitForSelector("text=ذخیره شد");
 
   await go("/chat?partner=p-maya");
