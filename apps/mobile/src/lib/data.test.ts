@@ -66,7 +66,7 @@ describe("mobile data", () => {
   });
   it("keeps everything after the app is closed and opened again", async () => {
     const { s, file } = await open();
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     await data.saveToDeck(s, "واژه‌ها", { front: "مهلت", back: "deadline", source: "word" });
     await data.saveFirstAnswer(s, attempt(s));
     const again = (await open(file)).s;
@@ -77,7 +77,7 @@ describe("mobile data", () => {
 
   it("records one review for two quick taps", async () => {
     const { s } = await open();
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     const c = s.all("cards")[0];
     const r = await Promise.all([data.recordReview(s, c.id, 3, c.due), data.recordReview(s, c.id, 3, c.due)]);
     expect(r).toEqual([true, false]);
@@ -86,7 +86,7 @@ describe("mobile data", () => {
 
   it("changes nothing when the phone cannot save", async () => {
     const { s, ctl, file } = await open();
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     const c = s.all("cards")[0];
     const before = JSON.stringify(data.exportAll(s).data);
     ctl.failOn = "INSERT";
@@ -100,7 +100,7 @@ describe("mobile data", () => {
 
   it("never changes the first answer", async () => {
     const { s } = await open();
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     const a = attempt(s);
     await data.saveFirstAnswer(s, a);
     await data.saveFirstAnswer(s, { ...a, firstAnswer: "changed" });
@@ -117,18 +117,157 @@ describe("mobile data", () => {
 
   it("does not bring back deleted content, until asked", async () => {
     const { s } = await open();
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     const [sit] = s.all("situations");
     await data.removeSituation(s, sit.id);
     await data.removeDeck(s, s.all("decks")[0].id);
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     expect(s.get("situations", sit.id)).toBeUndefined();
     expect(s.all("cards")).toHaveLength(0);
     await data.showHiddenAgain(s);
     expect(s.get("situations", sit.id)).toBeDefined();
     await data.wipeAll(s);
-    await data.applyContent(s, DEFAULT_CONTENT);
+    await data.applyContent(s, DEFAULT_CONTENT, "app");
     expect(s.all("situations")).toHaveLength(0);
+  });
+
+  describe("content that comes inside the app", () => {
+    const [sit, second, third] = DEFAULT_CONTENT.situation;
+    const deck = DEFAULT_CONTENT.deck[0];
+    /** What an older version of the app came with: other texts, one situation less, one that is gone now. */
+    const older = {
+      ...DEFAULT_CONTENT,
+      situation: [{ ...sit, text: "متن قدیمی" }, third, { ...second, id: "sit-gone", text: "رفته" }],
+      deck: [{ ...deck, cards: deck.cards.map((c) => ({ ...c, front: `قدیمی ${c.front}` })) }, ...DEFAULT_CONTENT.deck.slice(1)],
+    };
+
+    it("replaces the older copy after an update, and keeps all the learner's work", async () => {
+      const { s, file } = await open();
+      await data.startContent(s, older);
+      const [first, edited, removed] = s.all("cards");
+      await data.recordReview(s, first.id, 3, first.due);
+      await data.changeCard(s, edited.id, { id: edited.deckId }, { front: "متن من", back: "mine", tags: ["کار"] }, []);
+      await data.removeCard(s, removed.id);
+      await data.removeSituation(s, third.id);
+      await data.saveFirstAnswer(s, attempt(s));
+      await data.addMyWords(s, [myWord({ headword: "deadline", fa: "مهلت" })]);
+      await data.saveToDeck(s, "خودم", { front: "سلام", back: "hi", source: "manual" });
+      const kept = () => ({
+        ...Object.fromEntries((["reviews", "attempts", "meta"] as const).map((t) => [t, s2.all(t)])),
+        fsrs: s2.get("cards", first.id)!.fsrs, edited: s2.get("cards", edited.id), own: s2.all("cards").filter((c) => c.source === "manual"),
+      });
+      let s2 = s;
+      const before = kept();
+
+      s2 = (await open(file)).s;
+      await data.startContent(s2);
+      expect(s2.get("cache", "content")).toEqual({ key: "content", from: "app", value: JSON.parse(JSON.stringify(DEFAULT_CONTENT)) });
+      expect(s2.get("situations", sit.id)?.text).toBe(sit.text);
+      expect(s2.get("situations", second.id)).toBeDefined();
+      expect(s2.get("situations", "sit-gone")).toBeUndefined();
+      expect(s2.get("cards", first.id)?.front).toBe(deck.cards[0].front);
+      expect(s2.get("cards", removed.id)).toBeUndefined();
+      expect(s2.get("situations", third.id)).toBeUndefined();
+      expect(kept()).toEqual(before);
+    });
+    it("never replaces content from the owner's server, even when it is older", async () => {
+      const { s } = await open();
+      await data.applyContent(s, older, "server");
+      await data.startContent(s);
+      await data.showHiddenAgain(s);
+      expect(s.get("cache", "content")).toMatchObject({ from: "server", value: { situation: [{ text: "متن قدیمی" }, {}, {}] } });
+      expect(s.get("situations", sit.id)?.text).toBe("متن قدیمی");
+    });
+    it("counts a copy without a mark, saved by an earlier version, as the server's", async () => {
+      const { s } = await open();
+      await data.applyContent(s, older, "server");
+      await s.mutate((tx) => tx.put("cache", { key: "content", value: tx.get("cache", "content")!.value }));
+      await data.startContent(s);
+      expect(s.get("situations", sit.id)?.text).toBe("متن قدیمی");
+    });
+    it("writes nothing when the app has nothing newer", async () => {
+      const { s, file } = await open();
+      await data.startContent(s);
+      const again = (await open(file)).s;
+      await data.startContent(again);
+      expect(again.version).toBe(0);
+    });
+    it("opens with the older copy when the update cannot be saved, and tries again next time", async () => {
+      const { s, ctl, file } = await open();
+      await data.startContent(s, older);
+      ctl.failOn = "INSERT";
+      await data.startContent(s);
+      expect(s.get("situations", sit.id)?.text).toBe("متن قدیمی");
+      const next = (await open(file)).s;
+      await data.startContent(next);
+      expect(next.get("situations", sit.id)?.text).toBe(sit.text);
+    });
+    it.each(["text", "deck", "picture"])("keeps a card the learner changed when it leaves the content: %s", async (what) => {
+      const { s } = await open();
+      await data.startContent(s);
+      const c = s.all("cards")[0];
+      const pic = { id: "p1", data: "data:image/jpeg;base64,AA" };
+      const media = what === "picture" ? [{ id: "p1", side: "front" as const }] : [];
+      await data.changeCard(s, c.id, what === "deck" ? { name: "خودم" } : { id: c.deckId },
+        { front: what === "text" ? "متن من" : c.front, back: c.back, media }, media.length ? [pic] : []);
+      const mine = s.get("cards", c.id)!;
+      if (what === "deck") await data.removeDeck(s, c.deckId);
+      await data.applyContent(s, { ...DEFAULT_CONTENT, deck: [] }, "server");
+      expect(s.all("cards")).toEqual([mine]);
+      expect(s.all("decks").map((d) => d.id)).toEqual([mine.deckId]);
+      expect(s.all("media").map((m) => m.id)).toEqual(media.map((m) => m.id));
+    });
+
+    const backup = (s: Store) => parseBackup(JSON.stringify(data.exportAll(s)));
+    /** The owner changed one situation of the app and wrote one more. */
+    const owners = { ...DEFAULT_CONTENT, situation: [{ ...sit, text: "متن صاحب سرور" }, { ...second, id: "sit-owner" }] };
+    it("a backup from a device with a server loses nothing on a phone without one", async () => {
+      const a = (await open()).s;
+      await data.applyContent(a, owners, "server");
+      const { s, file } = await open();
+      await data.startContent(s, older);
+      await data.restoreAll(s, backup(a));
+      const again = (await open(file)).s;
+      await data.startContent(again);
+      expect(again.all("situations")).toEqual(a.all("situations"));
+      expect(again.all("cards")).toEqual(a.all("cards"));
+      // Asking for the hidden items adds what is missing and changes nothing else.
+      await data.showHiddenAgain(again);
+      for (const x of a.all("situations")) expect(again.get("situations", x.id)).toEqual(x);
+    });
+    it("a backup of the app's own older content gets the newer text at once, and later updates", async () => {
+      const a = (await open()).s;
+      await data.startContent(a, older);
+      const { s } = await open();
+      await data.startContent(s);
+      await data.restoreAll(s, backup(a));
+      expect(s.get("situations", sit.id)?.text).toBe(sit.text);
+      expect(s.get("situations", "sit-gone")).toBeUndefined();
+      expect(s.get("cache", "content")?.from).toBe("app");
+    });
+    it("a restore never changes the mark of a server's copy", async () => {
+      const a = (await open()).s;
+      await data.startContent(a);
+      const { s } = await open();
+      await data.applyContent(s, owners, "server");
+      await data.restoreAll(s, backup(a));
+      expect(s.get("cache", "content")).toMatchObject({ from: "server", value: { situation: [{ text: "متن صاحب سرور" }, {}] } });
+      expect(backup(s).contentFrom).toBeUndefined();
+    });
+    it("after deleting everything, an update brings no ready-made items until asked", async () => {
+      const { s } = await open();
+      await data.startContent(s, older);
+      await data.wipeAll(s);
+      await data.startContent(s);
+      expect([s.all("situations"), s.all("cards")]).toEqual([[], []]);
+      await data.showHiddenAgain(s);
+      expect(s.all("situations")).toHaveLength(DEFAULT_CONTENT.situation.length);
+    });
+    it("a first start that cannot be saved is an error", async () => {
+      const { s, ctl } = await open();
+      ctl.failOn = "INSERT";
+      await expect(data.startContent(s)).rejects.toThrow("disk full");
+    });
   });
 
   it("restores a large backup and an old version 1 file", async () => {
