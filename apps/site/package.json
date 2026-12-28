@@ -1,0 +1,35 @@
+{
+  "name": "@lingos/site",
+  "version": "0.2.0",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3001",
+    "build": "next build",
+    "assemble": "node scripts/assemble.mjs",
+    "preview": "node scripts/serve.mjs",
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node e2e/run.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
+    "@fontsource-variable/vazirmatn": "^6.0.1",
+    "@lingos/core": "*",
+    "lucide-react": "^1.96.0",
+    "next": "16.5.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "playwright": "^1.63.0",
+    "typescript": "^5",
+    "vitest": "^5.1.0"
+  }
+}

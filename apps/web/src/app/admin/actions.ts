@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import {
   AiError, aiSettingsSchema, listModels, saveAiSettings, testModel, type AiSettings,
 } from "@/server/ai";
-import { clientAddress, COOKIE, requireAdmin, setSession } from "@/server/auth";
+import { COOKIE, loginFrom, requireAdmin, setSession } from "@/server/auth";
 import { login, logout } from "@/server/auth-core";
 import {
   bulkContent, deleteContent, importContent, restoreAudit, saveContent, type ImportReport, type SaveResult, type Status,
@@ -19,14 +19,14 @@ import {
 
 export async function loginAction(_prev: string, form: FormData): Promise<string> {
   const password = String(form.get("password") ?? "").slice(0, 500);
-  const r = await login(await getDb(), password, await clientAddress());
+  const r = await login(await getDb(), { password, ...(await loginFrom()) });
   if (!r.ok)
     return {
       closed: "پنل بسته است. اول رمز ادمین را روی سرور تنظیم کن.",
       wrong: "رمز درست نیست.",
       slow: "تلاش‌ها زیاد شد. ۱۵ دقیقهٔ دیگر دوباره امتحان کن.",
     }[r.reason];
-  await setSession(r.token);
+  await setSession(r.token, r.device);
   redirect("/admin");
 }
 
