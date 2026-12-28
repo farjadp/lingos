@@ -1,3 +1,4 @@
+import type { ContentFrom } from "./sync";
 import { TABLES, type TableName } from "./types";
 
 export const BACKUP_FORMAT = "lingos-backup";
@@ -8,6 +9,8 @@ export type Dump = {
   format: string;
   version: number;
   exportedAt: string;
+  /** Where the ready-made items in this file come from. Missing: unknown, so they count as the owner's. */
+  contentFrom?: ContentFrom;
   data: Partial<Record<TableName, Record<string, unknown>[]>>;
 };
 
