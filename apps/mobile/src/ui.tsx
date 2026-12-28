@@ -2,7 +2,7 @@ import { fa, isLatin, plainText, richRuns, ROWS, type VoiceLang } from "@lingos/
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
+  Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
   type ScrollViewInstance, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +22,8 @@ const web = Platform.OS === "web";
 // Each text sets its own direction, so an English sentence never takes the order of the Persian screen.
 // Phones turn "left" into "right" inside a right-to-left text. The browser build does not.
 const FA: TextStyle = { direction: "rtl", writingDirection: "rtl", textAlign: web ? "right" : "left" };
+// A text field does not turn sides around. Without this, an empty Persian field has its cursor on the left.
+const FIELD_FA: TextStyle = { textAlign: "right" };
 const EN: TextStyle = { direction: "ltr", writingDirection: "ltr", textAlign: "left" };
 
 type TProps = { children: ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean; small?: boolean; center?: boolean; alert?: boolean };
@@ -67,10 +69,22 @@ export const H2 = ({ children }: { children: ReactNode }) => <T style={s.h2}>{ch
 export const Lead = ({ children }: { children: ReactNode }) => <T muted style={{ marginBottom: 8 }}>{children}</T>;
 export const Label = ({ children }: { children: ReactNode }) => <T muted style={s.label}>{children}</T>;
 
+/** The keyboard covers the home bar, so the space kept for that bar is not needed while typing. */
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const [show, hide] = Platform.OS === "ios" ? (["keyboardWillShow", "keyboardWillHide"] as const) : (["keyboardDidShow", "keyboardDidHide"] as const);
+    const subs = [Keyboard.addListener(show, () => setOpen(true)), Keyboard.addListener(hide, () => setOpen(false))];
+    return () => subs.forEach((x) => x.remove());
+  }, []);
+  return open;
+}
+
 export function Screen({ children, footer, back, dark = false, title, scrollRef }: {
   children: ReactNode; footer?: ReactNode; back?: boolean; dark?: boolean; title?: ReactNode; scrollRef?: Ref<ScrollViewInstance>;
 }) {
   const inset = useSafeAreaInsets();
+  const typing = useKeyboardOpen();
   return (
     <Dark.Provider value={dark}>
       <StatusBar style={dark ? "light" : "dark"} />
@@ -88,7 +102,7 @@ export function Screen({ children, footer, back, dark = false, title, scrollRef 
           {children}
         </ScrollView>
         {footer && (
-          <View style={[s.footer, { paddingBottom: 12 + (back ? inset.bottom : 0), borderTopColor: dark ? C.darkLine : C.line, backgroundColor: dark ? C.ink : C.paper }]}>
+          <View style={[s.footer, { paddingBottom: 12 + (back && !typing ? inset.bottom : 0), borderTopColor: dark ? C.darkLine : C.line, backgroundColor: dark ? C.ink : C.paper }]}>
             {footer}
           </View>
         )}
@@ -176,7 +190,7 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
       <TextInput accessibilityLabel={label} multiline={tall} placeholderTextColor={dark ? C.darkMuted : "#77736B"}
         {...(en ? { autoCorrect: false } : {})} {...p} editable={mic.state === "" && p.editable !== false} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={[
-          s.input, { flex: 1, minWidth: 0 }, en ? [EN, s.en] : [{ direction: "rtl", writingDirection: "rtl" }, s.text],
+          s.input, { flex: 1, minWidth: 0 }, en ? [EN, s.en] : [FA, FIELD_FA, s.text],
           { color: dark ? C.white : C.ink, backgroundColor: dark ? C.darkCard : C.white, borderColor: focus ? (dark ? C.white : C.ink) : dark ? "#77736B" : "#8B877E" },
           tall && { minHeight: 112, textAlignVertical: "top" },
         ]} />

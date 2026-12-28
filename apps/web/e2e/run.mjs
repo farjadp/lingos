@@ -430,14 +430,14 @@ try {
   await chooseText("back", "push it back");
   await tool("پررنگ");
   await chooseText("back", "a week");
-  await p.keyboard.press("Control+u");
+  await p.keyboard.press("ControlOrMeta+u");
   await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
   await p.fill("#tags", "جلسه، مهلت");
   await p.click("text=دوطرفه");
   await p.waitForSelector("text=۲ کارت ساخته می‌شود");
   await shot(p, "web-card");
   await p.focus("#back");
-  await p.keyboard.press("Control+Enter");
+  await p.keyboard.press("ControlOrMeta+Enter");
   await p.waitForSelector("text=۲ کارت اضافه شد");
   let made = (await rows("cards")).filter((c) => c.tags?.includes("جلسه"));
   ok("marks are saved, both directions", made.length === 2 && made.some((c) => c.front === "یک هفته ==مهلت== بخواه\nمحترمانه" && c.back === "Could we **push it back** __a week__?") && made.some((c) => c.back.startsWith("یک هفته")));
@@ -468,7 +468,7 @@ try {
   ok("each blank is a card, with one small picture", made.length === 2 && made.some((c) => c.back === "We need to ==iron out== the details by Friday.") && (await rows("media")).length === 1 && (await rows("media"))[0].data.startsWith("data:image/jpeg"));
   await p.goto(`${B}/decks/card?id=${made[0].id}`);
   await p.click("#back");
-  await p.keyboard.press("Control+a");
+  await p.keyboard.press("ControlOrMeta+a");
   await p.keyboard.type("<b>changed</b> text");
   await p.fill("#tags", "");
   await p.click("text=ذخیرهٔ تغییر");

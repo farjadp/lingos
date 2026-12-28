@@ -41,6 +41,7 @@ export default function AddWord() {
     <Screen back footer={
       <>
         <Problem>{error}</Problem>
+        {msg !== "" && <Notice ok>{msg}</Notice>}
         <Btn wide disabled={!ready || !!job} onPress={save}>{old ? "ذخیرهٔ تغییر" : one ? "افزودن واژه" : r.words.length ? `افزودن ${fa(r.words.length)} واژه` : "افزودن"}</Btn>
       </>
     }>
@@ -49,7 +50,6 @@ export default function AddWord() {
         <Lead>{old ? "کارت مرورش هم با همین متن عوض می‌شود." : "واژه‌ای که سر کار کم آوردی را همین‌جا بنویس. فقط در همین گوشی می‌ماند."}</Lead>
       </View>
       {!old && <Chips label="چند تا؟" value={how} onChange={(v) => { setHow(v); setMsg(""); }} options={[{ v: "one" as const, t: "یک واژه" }, { v: "many" as const, t: "چند واژه با هم" }]} />}
-      {msg !== "" && <Notice ok>{msg}</Notice>}
       {one ? (
         <Card>
           <Field label="واژه یا عبارت انگلیسی" en maxLength={80} autoCapitalize="none" autoComplete="off" value={f.headword} onChangeText={set("headword")} />

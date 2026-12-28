@@ -27,10 +27,13 @@ export default function Errors() {
     .sort((a, b) => by === "often" ? b.items.length - a.items.length
       : (b.items[0]?.createdAt ?? b.e.createdAt).localeCompare(a.items[0]?.createdAt ?? a.e.createdAt));
   return (
-    <Screen back>
+    <Screen back footer={(msg || error) ? (
+      <>
+        {msg !== "" && <Notice ok>{msg}</Notice>}
+        <Problem>{error}</Problem>
+      </>
+    ) : undefined}>
       <View><H1>دفتر خطاها</H1><Lead>خطاهایی که تکرار می‌شوند، با نمونه‌های قبلی کنار هم. از هر نمونه می‌توانی کارت مرور بسازی.</Lead></View>
-      {msg !== "" && <Notice ok>{msg}</Notice>}
-      <Problem>{error}</Problem>
       <Extra title="ثبت یک خطا">
         <Field label="نام خطا" value={f.title} onChangeText={set("title")} placeholder="مثلاً: حذف a/the" />
         <Field label="چرا اشتباه است؟ (اختیاری)" value={f.reason} onChangeText={set("reason")} />
