@@ -1,6 +1,7 @@
-import { FILE_PART, inviteId, lockFilePart, lockPackage, lockRecovery, lockWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey, storedHash, type DataKey, type WordsKey } from "./box";
+import { FILE_PART, inviteId, lockFilePart, lockPackage, lockRecovery, lockWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey, prepareFile, storedHash, type DataKey, type LockableFile, type WordsKey } from "./box";
 import { readCode, type Code, type CodeKind } from "./codes";
 import { BoxError, fromBase64url, randomBytes, toBase64url, type BoxCrypto, type Bytes } from "./crypto";
+import { cardOfWord } from "./word-card";
 
 /**
  * Fixed values that every platform must reach. They were made once by a separate script that follows the written format
@@ -34,19 +35,21 @@ export const VECTORS = {
   ],
   packageId: "package-1",
   package: "AaChoqOkpaanqKmqq506Cg9_-i6dEADkvHUes_xK9yIy-9NgVr5tR_QbhkQj_lQhjcBMJx9lvtx70P5bXp6eZGRAsnsdKnwxfMwV6dzbnvgyTXq-1EGsAFY3KWBeJ3dfBYk",
-  file: "AAEC_f7_",
+  file: "data:image/png;base64,AAEC/f7/",
   fileId: "file-1",
-  lockedFile: "AaChoqOkpaanqKmqq-YZftC7NOn4Lf134qZ5JqhqereUa2Y",
-  /** The last part, and the SHA-256 of the first, of a file of two parts. Byte `i` of the file is `i * 31`. */
+  lockedFile: "AaChoqOkpaanqKmqq5JQUpmFOul7tT2WECotlkkzANW00dgX3igPc0gh64As038uks5FNhIv8mPICHh-B7hZucoYcAcWddiveghmVIDt",
+  /** The last part, and the SHA-256 of the first, of a sound of two parts, audio/mp4. Its byte `i` is `i * 31`. */
   twoPartsId: "file-2",
-  twoPartsFirst: "TM3GLh9mcZFcidqWV2DWWavuhc0vjlotxyZY1J-XBVc",
-  twoPartsLast: "AaChoqOkpaanqKmqq5uEx4Z1bfqTYlDiPIJfzLpXGTk",
+  twoPartsFirst: "Kyc0QxzIkRP3XK4yqOALyJ8VXX0g8NTiGcrAoyHy1Uw",
+  twoPartsLast: "AaChoqOkpaanqKmqq6mbx8NKTYDuMYh2KpJdWSl7OaY6kSgyxOjmcMZdQ_exmhHBHRfUppm9jMaqk0uVUNNRbg",
   word: {
     headword: "to follow up",
     fa: "پیگیری کردن",
     addedAt: "2026-01-02T03:04:05.000Z"
   },
   wordId: "word-1",
+  /** The id of the card it becomes. */
+  wordCard: "f43zvlsh9ACr4v64BWjuNQm6jey_BvCbw9rlNqUdGAs",
   lockedWord: "AaChoqOkpaanqKmqq6mpFsAopkOQw497bFEJ9Gv2IAUMZZcHVDh6s5RQONVYa48jV5d9GDlWBot-1GonbLQOOo0ErtX7fjpyGNWhcE0QFhV7JoteVP4s1JzhvBNOyclhWXzidxia8zCgY0zQiL9DJk4l5PjYuBPO60toQr_xdXKbpGTCuQPAbgQ"
 };
 
@@ -86,10 +89,11 @@ export async function checkVectors(crypto: BoxCrypto, v: typeof VECTORS = VECTOR
   await check("open words key", async () => toBase64url(await openWordsKey(crypto, data, v.vaultId, v.wordsInviteHash, v.lockedWordsKey)) === v.wordsKey);
   await check("lock package", async () => toBase64url(await lockPackage(fixed, data, v.vaultId, v.packageId, v.records)) === v.package);
   await check("open package", async () => same(await openPackage(crypto, data, v.vaultId, v.packageId, b(v.package)), v.records));
-  await check("lock file", async () => toBase64url(await lockFilePart(fixed, data, v.vaultId, v.fileId, b(v.file), 1)) === v.lockedFile);
-  await check("open file", async () => toBase64url(await openFile(crypto, data, v.vaultId, v.fileId, [b(v.lockedFile)])) === v.file);
+  await check("lock file", async () => toBase64url(await lockFilePart(fixed, data, v.vaultId, v.fileId, await prepareFile(crypto, v.file), 1)) === v.lockedFile);
+  await check("open file", async () => (await openFile(crypto, data, v.vaultId, v.fileId, [b(v.lockedFile)])) === v.file);
   await check("lock word", async () => (await lockWord(fixed, words, v.vaultId, v.wordId, v.word)) === v.lockedWord);
   await check("open word", async () => same(await openWord(crypto, words, v.vaultId, v.wordId, v.lockedWord), v.word));
+  await check("card of a word", async () => (await cardOfWord(crypto, v.wordsInviteHash, v.wordId, v.word, "deck")).id === v.wordCard);
 
   const box = b(v.package);
   // The first byte is the version and has its own error.
@@ -103,14 +107,15 @@ export async function checkVectors(crypto: BoxCrypto, v: typeof VECTORS = VECTOR
   await refuses("other vault", () => openPackage(crypto, data, `${v.vaultId.slice(0, -1)}A`, v.packageId, box));
   await refuses("other purpose", () => openFile(crypto, data, v.vaultId, v.packageId, [box]));
   await refuses("other key", () => openPackage(crypto, words as Bytes as DataKey, v.vaultId, v.packageId, box));
-  const big = Uint8Array.from({ length: FILE_PART + 3 }, (_, i) => (i * 31) & 255);
+  let raw = "";
+  for (let i = 0; i < FILE_PART + 3 - 11; i++) raw += String.fromCharCode((i * 31) & 255);
+  const sound = `data:audio/mp4;base64,${btoa(raw)}`;
+  let big: LockableFile;
+  await check("prepare file", async () => ((big = await prepareFile(crypto, sound)), big.of === 2));
   const part = (c: BoxCrypto, n: number) => lockFilePart(c, data, v.vaultId, v.twoPartsId, big, n);
   await check("lock two parts", async () =>
     toBase64url(await crypto.sha256(await part(fixed, 1))) === v.twoPartsFirst && toBase64url(await part(fixed, 2)) === v.twoPartsLast);
-  await check("open two parts", async () => {
-    const back = await openFile(crypto, data, v.vaultId, v.twoPartsId, [await part(crypto, 1), b(v.twoPartsLast)]);
-    return back.length === big.length && back.every((x, i) => x === big[i]);
-  });
+  await check("open two parts", async () => (await openFile(crypto, data, v.vaultId, v.twoPartsId, [await part(crypto, 1), b(v.twoPartsLast)])) === sound);
   const [first, last] = await Promise.all([part(crypto, 1), part(crypto, 2)]).catch(() => [box, box]);
   for (const [name, parts] of Object.entries({ missing: [first], repeated: [first, first], swapped: [last, first], "too many": [first, last, last] }))
     await refuses(`parts ${name}`, () => openFile(crypto, data, v.vaultId, v.twoPartsId, parts));

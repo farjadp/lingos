@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOX_EXTRA, isId, isVaultId, MAX_BODY, MAX_PARTS, MAX_WORD, type Role } from "./box";
+import { BOX_EXTRA, HIDDEN, isId, isVaultId, MAX_BODY, MAX_PARTS, MAX_WORD, type Role } from "./box";
 
 /**
  * The contract between a device and the learner's own server. Used by both.
@@ -13,11 +13,16 @@ export const VAULT_HEADER = "x-lingos-vault";
 export const INVITE_MINUTES = 10;
 /** A list of packages holds at most this many. */
 export const LIST_LIMIT = 200;
+/** Connected at the same time. A recovery code always works: with a full list the device not seen for longest leaves. */
+export const MAX_DEVICES = 50;
+/** Words in the inbox, all extensions together. More are refused until a device has read some. */
+export const MAX_WAITING_WORDS = 500;
+export const WORDS_LIMIT = 100;
 /** The server forgets a file when no part has arrived for this long and some are missing. The device then starts again. */
 export const UNFINISHED_DAYS = 7;
 
 export const ERRORS = {
-  invalid: 400, not_connected: 401, not_allowed: 403, missing: 404, expired: 410, already_set_up: 409, vault_changed: 409,
+  invalid: 400, not_connected: 401, not_allowed: 403, missing: 404, expired: 410, already_used: 410, already_set_up: 409, too_many: 409, vault_changed: 409,
   too_large: 413, daily_limit: 429, server_full: 507, server_busy: 503, update_app: 426,
 } as const;
 export type ErrorCode = keyof typeof ERRORS;
@@ -34,15 +39,21 @@ export const ROUTES = [
   { method: "GET", path: "/me", access: "full" },
   { method: "DELETE", path: "/me", access: "any" },
   { method: "POST", path: "/invites", access: "full" },
+  /**
+   * Also deletes the connection codes that device has made. It could have used one, or changed the recovery code, just
+   * before: look at `devices`, and when `newCodeNeeded` says so, ask for a new recovery code. For a stolen device the
+   * first choice is `/restart`, because it also has the key.
+   */
   { method: "DELETE", path: "/devices/:id", access: "full" },
   { method: "PUT", path: "/recovery", access: "full" },
+  /** Sends a `newVault`, saved on the device first. The old token stops, the answer has a new one. An old recovery code is refused. */
   { method: "POST", path: "/restart", access: "full" },
   { method: "DELETE", path: "/data", access: "full" },
-  /** ?after=<seq> */
+  /** ?after=<seq>. Look at `startsOver` with each answer. */
   { method: "GET", path: "/packages", access: "full" },
   /** Bytes. `:id` is the number from the list. 404 when tidying was faster: ask for the list again. */
   { method: "GET", path: "/packages/:id", access: "full" },
-  /** Bytes. `:id` is the package's own id. ?replaces=1,2 when tidying. */
+  /** Bytes. `:id` is the package's own id, saved with its records before the first try. ?replaces=1,2 when tidying. */
   { method: "PUT", path: "/packages/:id", access: "full" },
   /** Which parts are there. 404 when none is. */
   { method: "GET", path: "/files/:id", access: "full" },
@@ -51,6 +62,7 @@ export const ROUTES = [
   { method: "GET", path: "/files/:id/:part", access: "full" },
   /** Bytes. ?of=<how many parts>. A part that is there already is kept, so sending it again changes nothing. */
   { method: "PUT", path: "/files/:id/:part", access: "full" },
+  /** ?after=<seq>, so that a word that has to wait does not hold up the next ones. */
   { method: "GET", path: "/words", access: "full" },
   { method: "DELETE", path: "/words/:id", access: "full" },
   /** The only thing an extension can do, besides disconnecting itself. */
@@ -78,11 +90,15 @@ const lockedKey = base64url(chars(32 + BOX_EXTRA), chars(32 + BOX_EXTRA));
 const vaultId = z.string().refine(isVaultId);
 const id = z.string().refine(isId);
 const whole = z.number().int().nonnegative();
+const time = z.iso.datetime();
+/** Numbers of a list, each larger than the one before. The next page starts after the last, so a wrong order would skip some. */
+const rising = <T>(numberOf: (item: T) => number) => (items: T[]) => items.every((x, i) => i === 0 || numberOf(x) > numberOf(items[i - 1]));
 /** The server can read this name. Direction marks would let one device look like another in the list. */
-const name = z.string().trim().min(1).max(60).refine((s) => !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(s));
+const name = z.string().trim().min(1).max(60).refine((s) => !HIDDEN.test(s) && !/[\t\n]/.test(s));
 
 export const Device = z.object({ name, kind: z.enum(["web", "ios", "android", "mac", "extension"]) });
-export const DeviceRow = Device.extend({ id, role: z.enum(["full", "words"]), createdAt: z.string(), lastSeen: z.string(), current: z.boolean() });
+export const DeviceRow = Device.extend({ id, role: z.enum(["full", "words"]), createdAt: time, lastSeen: time, current: z.boolean() });
+const devices = z.array(DeviceRow).max(MAX_DEVICES);
 const setupCode = z.string().min(30).max(100);
 const recovery = { recoveryProof: hash, recoveryBody: lockedKey };
 
@@ -108,15 +124,25 @@ export const Answers = {
   claim: z.object({ token: hash }),
   recover: z.object({ token: hash, vaultId, recoveryBody: lockedKey }),
   connect: z.object({ token: hash, vaultId, role: z.enum(["full", "words"]), body: lockedKey }),
-  me: z.object({ deviceId: id, devices: z.array(DeviceRow), usedBytes: whole, maxBytes: whole, packages: whole, recoveryVersion: whole }),
-  invite: z.object({ expiresAt: z.string() }),
+  me: z.object({ deviceId: id, devices, usedBytes: whole, maxBytes: whole, packages: whole, recoveryVersion: whole }),
+  /** Only with the error `already_used`, for whoever has the code: it says which device was faster. */
+  used: z.object({ error: z.literal("already_used"), by: name }),
+  invite: z.object({ expiresAt: time }),
+  removed: z.object({ devices, recoveryVersion: whole }),
   recovery: z.object({ recoveryVersion: whole }),
-  packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT), more: z.boolean() }),
-  sent: z.object({ seq: whole }),
+  restart: z.object({ token: hash, recoveryVersion: whole }),
+  /** `last` is the highest number ever given, also when that package is gone. */
+  packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT).refine(rising((p: { seq: number }) => p.seq)), more: z.boolean(), last: whole }),
+  /** `stored` is false when the id was there before. Then the server kept what it had, and this body went nowhere. */
+  sent: z.object({ seq: whole, stored: z.boolean() }),
   /** For `GET /files/:id` and after each part. The file is complete when `missing` is empty. */
-  file: z.object({ of: whole.min(1).max(MAX_PARTS), missing: z.array(whole.min(1).max(MAX_PARTS)).max(MAX_PARTS) }),
+  file: z.object({ of: whole.min(1).max(MAX_PARTS), missing: z.array(whole.min(1).max(MAX_PARTS)).refine(rising((n: number) => n)) }).refine((f) => f.missing.every((n) => n <= f.of)),
   /** `inviteHash` is what the locked words key is tied to. */
-  words: z.object({ keys: z.array(z.object({ deviceId: id, inviteHash: hash, body: lockedKey })), items: z.array(z.object({ id, deviceId: id, body: base64url(1, chars(MAX_WORD + BOX_EXTRA)) })) }),
+  words: z.object({
+    keys: z.array(z.object({ deviceId: id, inviteHash: hash, body: lockedKey })).max(MAX_DEVICES + MAX_WAITING_WORDS),
+    items: z.array(z.object({ seq: whole, id, deviceId: id, body: base64url(1, chars(MAX_WORD + BOX_EXTRA)) })).max(WORDS_LIMIT).refine(rising((w: { seq: number }) => w.seq)),
+    more: z.boolean(),
+  }),
 };
 export type RequestOf<K extends keyof typeof Requests> = z.infer<(typeof Requests)[K]>;
 export type AnswerOf<K extends keyof typeof Answers> = z.infer<(typeof Answers)[K]>;
@@ -124,12 +150,23 @@ export type AnswerOf<K extends keyof typeof Answers> = z.infer<(typeof Answers)[
 /** Largest body in bytes. JSON bodies other than words are small. */
 export const maxBody = (r: Route) => (r.path === "/packages/:id" || r.path === "/files/:id/:part" ? MAX_BODY : r.path === "/words" ? 32 * 1024 : 4 * 1024);
 
-/** The packages a tidied one takes the place of. Undefined when the text is wrong. */
+/** The number after `?after=`, 0 without one. Undefined when the text is wrong. */
+export const readAfter = (text: string | null) => (text === null ? 0 : /^\d{1,15}$/.test(text) ? Number(text) : undefined);
+/** The packages a tidied one takes the place of, at most one full list. Undefined when the text is wrong. */
 export function readReplaces(text: string | null): number[] | undefined {
   if (!text) return [];
-  if (text.length > 20_000 || !/^\d{1,15}(,\d{1,15})*$/.test(text)) return undefined;
-  return [...new Set(text.split(",").map(Number))];
+  if (text.length > LIST_LIMIT * 16 || !/^[1-9]\d{0,14}(,[1-9]\d{0,14})*$/.test(text)) return undefined;
+  const list = [...new Set(text.split(",").map(Number))];
+  return list.length > LIST_LIMIT ? undefined : list;
 }
+
+/**
+ * The server knows less than this device has already seen: it was emptied or an old state came back. The device then
+ * reads from zero and sends all its records again. Otherwise it would skip everything up to the number it remembers.
+ */
+export const startsOver = (seen: number, last: number) => last < seen;
+/** After a removal: somebody else has made a new recovery code since this device last knew, perhaps the removed one. */
+export const newCodeNeeded = (known: number, now: number) => now !== known;
 
 /**
  * The error in an answer. Anything that is not ours, such as an error page from Cloudflare, means "try later".

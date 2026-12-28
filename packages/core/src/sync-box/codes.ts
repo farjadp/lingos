@@ -90,7 +90,8 @@ export function readServer(text: unknown): string | undefined {
   if (typeof text !== "string" || text.length > 300) return undefined;
   const s = text.trim().toLowerCase().replace(/\/$/, "");
   const name = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?";
-  return new RegExp(`^https://(${name}\\.)+${name}(:\\d{1,5})?$`).test(s) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(s) ? s : undefined;
+  if (!new RegExp(`^https://(${name}\\.)+${name}(:[1-9]\\d{0,4})?$`).test(s) && !/^http:\/\/(localhost|127\.0\.0\.1)(:[1-9]\d{0,4})?$/.test(s)) return undefined;
+  return Number(/:(\d+)$/.exec(s)?.[1] ?? 443) <= 65_535 ? s : undefined;
 }
 
 export type ConnectKind = "connect_full" | "connect_words";

@@ -28,9 +28,11 @@ export interface BoxCrypto {
  * - `cannot_open`: wrong key, or changed or swapped data. Which one cannot be known
  * - `damaged`: not a box, or opened but not what was expected
  * - `too_large`
- * - `update_app`: made by a newer version
+ * - `update_app`: opened, and made by a newer version of the app. Stop syncing and ask for an update
+ * - `newer_box`: says it is from a newer version, but that is written outside the lock, so anyone can write it there.
+ *   Skip this one, try it again after an update of the app, and go on with the rest. Never delete or tidy it
  */
-export type BoxProblem = "no_crypto" | "invalid" | "wrong_code" | "cannot_open" | "damaged" | "too_large" | "update_app";
+export type BoxProblem = "no_crypto" | "invalid" | "wrong_code" | "cannot_open" | "damaged" | "too_large" | "update_app" | "newer_box";
 
 /** Holds a fixed word and nothing else: no input, no key and no original error, so it is safe in a log. */
 export class BoxError extends Error {

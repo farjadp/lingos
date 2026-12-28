@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  Answers, API, BOX_EXTRA, BoxError, checkVectors, connectLink, DEFAULT_MAX_BYTES, errorOf, ERRORS, FILE_PART, findRoute, fromBase64url, KEPT_FOR_PACKAGES, lockFilePart, MAX_BODY, maxBody, MAX_PARTS, nextDay, NOTICES, partCount, storageOf, lockPackage, lockRecovery, lockWord, MAX_FILE, MAX_PACKAGE,
-  mayUse, newCode, newDataKey, newId, newInvite, newToken, newVaultId, NewWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey,
-  readCode, readLink, readReplaces, readServer, Requests, ROUTES, splitRecords, storedHash, inviteId, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type CodeKind, type DataKey,
+  API, Answers, BOX_EXTRA, BoxError, DEFAULT_MAX_BYTES, ERRORS, FILE_PART, KEPT_FOR_PACKAGES, MAX_BODY, MAX_DEVICES, MAX_FILE, MAX_PACKAGE, MAX_PARTS, NOTICES, NewWord,
+  ROUTES, Requests, WORDS_LIMIT, cardOfWord, checkVectors, connectLink, dropsWord, errorOf, fileContent, findRoute, fromBase64url, inviteId, lockFilePart, lockPackage,
+  lockRecovery, lockWord, maxBody, mayUse, mediaData, newCode, newCodeNeeded, newDataKey, newId, newInvite, newToken, newVault, newVaultId, nextDay, openFile, openInvite,
+  openPackage, openRecovery, openWord, openWordsKey, prepareFile, readAfter, readCode, readLink, readReplaces, readServer, recoveryProof, splitRecords, startsOver,
+  storageOf, storedHash, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type Bytes, type CodeKind, type DataKey,
 } from "./index";
+import { richLines } from "../cardtext";
 import { VECTORS } from "./vectors";
 
 const crypto = webCrypto();
@@ -85,7 +88,8 @@ describe("connection links", () => {
   it("accept only a plain https address", () => {
     expect(readServer("HTTPS://Lingos.Example.workers.dev/")).toBe(server);
     expect(readServer("http://localhost:8787")).toBe("http://localhost:8787");
-    for (const bad of ["http://lingos.example.dev", "https://a.dev@evil.dev", "https://a.dev/path", "https://a.dev?x=1", "https://a.dev#x", "javascript:alert(1)", "https://localhost", "https://a..dev", "https://-a.dev", "http://localhost.evil.dev", "https://а.dev", "https://a.dev\nhttps://b.dev", "", null, "https://" + "a".repeat(400) + ".dev"])
+    expect(readServer("https://a.dev:65535")).toBe("https://a.dev:65535");
+    for (const bad of ["https://a.dev:65536", "https://a.dev:99999", "https://a.dev:0", "https://a.dev:0443", "http://localhost:70000", "http://lingos.example.dev", "https://a.dev@evil.dev", "https://a.dev/path", "https://a.dev?x=1", "https://a.dev#x", "javascript:alert(1)", "https://localhost", "https://a..dev", "https://-a.dev", "http://localhost.evil.dev", "https://а.dev", "https://a.dev\nhttps://b.dev", "", null, "https://" + "a".repeat(400) + ".dev"])
       expect(readServer(bad)).toBeUndefined();
     const link = (to: string) => `lingos://connect?to=${to}&code=${code.text}`;
     expect(readLink("connect_full", link("%E0%A4%A"))).toEqual({ ok: false, why: "address" });
@@ -100,8 +104,6 @@ describe("boxes", () => {
     const [a, b] = await Promise.all([1, 2].map(() => lockPackage(crypto, key, vault, "p", records)));
     expect(await openPackage(crypto, key, vault, "p", a)).toEqual(records);
     expect(toBase64url(a)).not.toBe(toBase64url(b));
-    const file = new Uint8Array(0);
-    expect(await openFile(crypto, key, vault, "f", [await lockFilePart(crypto, key, vault, "f", file, 1)])).toEqual(file);
   });
   it("refuse hostile, cut-off and very large input without a crash", async () => {
     const box = await lockPackage(crypto, key, vault, "p", records);
@@ -111,17 +113,16 @@ describe("boxes", () => {
     expect(await openIt(new Uint8Array(MAX_PACKAGE + BOX_EXTRA + 1))).toBe("too_large");
     expect(await openIt(Uint8Array.from([...box, 0]))).toBe("cannot_open");
     expect(await openIt(Uint8Array.from([0, ...box.slice(1)]))).toBe("damaged");
-    expect(await openIt(Uint8Array.from([2, ...box.slice(1)]))).toBe("update_app");
+    // Anyone can change that byte. It must not look like the real "update the app", which stops all syncing.
+    expect(await openIt(Uint8Array.from([2, ...box.slice(1)]))).toBe("newer_box");
     for (const id of ["", "../p", "a/b", "a b", "é", "x".repeat(101)]) expect(await openIt(box, id)).toBe("invalid");
     for (const v of ["", `${vault}A`, `${vault.slice(1)}/`]) expect(await openIt(box, "p", v)).toBe("invalid");
     for (const k of [new Uint8Array(16), "k".repeat(32), undefined]) expect(await problem(() => openPackage(crypto, k as DataKey, vault, "p", box))).toBe("invalid");
-    expect(await problem(() => lockFilePart(crypto, key, vault, "f", new Uint8Array(MAX_FILE + 1), 1))).toBe("too_large");
   });
   it("refuse content that was locked with the right key but is wrong", async () => {
-    // A file and a package differ only by purpose, so lie about it to write any text into a package.
-    const write = (text: string): Promise<Uint8Array<ArrayBuffer>> => {
-      const liar: BoxCrypto = { ...crypto, encrypt: (k, iv, p) => crypto.encrypt(k, iv, p, utf8(`lingos/1/package/${vault}/p`)) };
-      return lockFilePart(liar, key, vault, "p", utf8(text), 1);
+    const write = async (text: string) => {
+      const iv = crypto.random(12), sealed = await crypto.encrypt(key, iv, utf8(text), utf8(`lingos/1/package/${vault}/p`));
+      return Uint8Array.from([1, ...iv, ...sealed]);
     };
     const read = async (text: string) => { const box = await write(text); return problem(() => openPackage(crypto, key, vault, "p", box)); };
     expect(await read('{"v":1,"records":[]}')).toBe("none");
@@ -144,30 +145,68 @@ describe("boxes", () => {
   });
 });
 
+const url = (type: string, bytes: Uint8Array) => `data:${type};base64,${Buffer.from(bytes).toString("base64")}`;
+/** Bytes that differ between two seeds everywhere. */
+const make = (size: number, seed = 0) => Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 11) + seed) & 255);
+const HEAD = 2 + "image/jpeg".length;
+
+describe("one file content (finding 1)", () => {
+  it("is a version, the type and the raw bytes, however the data URL was written", () => {
+    const want = Uint8Array.from([1, 9, ...utf8("audio/mp4"), 1, 2, 3]);
+    for (const data of ["data:audio/mp4;base64,AQID", "data:audio/MP4;base64,AQID", "data:audio/mp4;codecs=mp4a.40.2;base64,AQID", "DATA:audio/mp4;BASE64,AQID"]) expect(fileContent(data)).toEqual(want);
+    expect(mediaData(want)).toBe("data:audio/mp4;base64,AQID");
+    for (const n of [0, 1, 2, 3, 0x8000 + 1]) expect(mediaData(fileContent(url("image/webp", make(n))))).toBe(url("image/webp", make(n)));
+  });
+  it("refuses what is no picture or sound, and one that can hold scripts", async () => {
+    for (const bad of ["", "AQID", "data:image/png,abc", "data:text/html;base64,AQID", "data:image/svg+xml;base64,AQID", "data:;base64,AQID", "data:image/png;base64,***", `data:image/${"x".repeat(300)};base64,AQID`, undefined])
+      expect(await problem(() => fileContent(bad as string))).toBe("invalid");
+    expect(await problem(() => fileContent(url("image/jpeg", make(MAX_FILE - HEAD))))).toBe("none");
+    expect(await problem(() => fileContent(url("image/jpeg", make(MAX_FILE - HEAD + 1))))).toBe("too_large");
+    for (const bad of [[], [1], [0, 1, 65], [1, 9, 65], [1, 3, 65, 66, 67], [1, 13, ...utf8("image/svg+xml")]]) expect(await problem(() => mediaData(Uint8Array.from(bad)))).toBe("damaged");
+    expect(await problem(() => mediaData(Uint8Array.from([2, 0, 0])))).toBe("update_app");
+  });
+});
+
 describe("files in parts", () => {
-  const make = (size: number) => Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 11)) & 255);
-  const parts = (file: Uint8Array<ArrayBuffer>, id = "f") => Promise.all(Array.from({ length: partCount(file.length) }, (_, i) => lockFilePart(crypto, key, vault, id, file, i + 1)));
-  const read = (list: Uint8Array<ArrayBuffer>[], id = "f") => problem(() => openFile(crypto, key, vault, id, list));
+  const parts = async (file: Uint8Array, id = "f") => {
+    const ready = await prepareFile(crypto, url("image/jpeg", file));
+    return Promise.all(Array.from({ length: ready.of }, (_, i) => lockFilePart(crypto, key, vault, id, ready, i + 1)));
+  };
+  const read = (list: Bytes[], id = "f") => problem(() => openFile(crypto, key, vault, id, list));
   it("come together again at every size, and no part is larger than a request may be", async () => {
-    for (const [size, count] of [[0, 1], [1, 1], [FILE_PART, 1], [FILE_PART + 1, 2], [2 * FILE_PART, 2], [MAX_FILE, 8]]) {
+    for (const [size, count] of [[0, 1], [1, 1], [FILE_PART - HEAD, 1], [FILE_PART - HEAD + 1, 2], [2 * FILE_PART - HEAD, 2], [MAX_FILE - HEAD, 8]]) {
       const file = make(size), list = await parts(file);
       expect(list.length).toBe(count);
       expect(Math.max(...list.map((p) => p.length))).toBeLessThanOrEqual(MAX_BODY);
-      expect(Buffer.compare(await openFile(crypto, key, vault, "f", list), file)).toBe(0);
+      for (const p of list.slice(0, -1)) expect(p.length).toBe(MAX_BODY);
+      expect((await openFile(crypto, key, vault, "f", list)) === url("image/jpeg", file)).toBe(true);
     }
     expect(MAX_PARTS).toBe(8);
   });
   it("refuse a missing, repeated, swapped, cut-off or foreign part", async () => {
-    const file = make(2 * FILE_PART + 5), [a, b, c] = await parts(file), [x] = await parts(make(2 * FILE_PART + 5), "other");
+    const file = make(2 * FILE_PART + 5), [a, b, c] = await parts(file), [x] = await parts(file, "other");
     expect(await read([a, b, c])).toBe("none");
     for (const bad of [[a, b], [b, c], [a, c], [a, a, c], [b, a, c], [a, b, c, c], [c], [x, b, c], [a, b, c.slice(0, -1)], [a.slice(0, -1), b, c]]) expect(await read(bad)).toBe("cannot_open");
-    // A longer and a shorter file under the same id do not mix either.
-    const [short] = await parts(make(FILE_PART + 5));
-    expect(await read([short, b, c])).toBe("cannot_open");
     expect(await read([a, b, new Uint8Array(3)])).toBe("damaged");
     expect(await read([])).toBe("damaged");
     expect(await read(Array(9).fill(c))).toBe("too_large");
-    for (const n of [0, 4, 1.5, NaN]) expect(await problem(() => lockFilePart(crypto, key, vault, "f", file, n))).toBe("invalid");
+    const ready = await prepareFile(crypto, url("image/jpeg", file));
+    for (const n of [0, 4, 1.5, NaN]) expect(await problem(() => lockFilePart(crypto, key, vault, "f", ready, n))).toBe("invalid");
+  });
+  it("refuse parts of two files that were locked under the same id (finding 1)", async () => {
+    const [one, two] = [await parts(make(2 * FILE_PART + 5)), await parts(make(2 * FILE_PART + 5, 1))];
+    for (let mix = 1; mix < 7; mix++) expect(await read([0, 1, 2].map((i) => ((mix >> i) & 1 ? two : one)[i]))).toBe("damaged");
+    // A type alone makes another file too.
+    const png = await prepareFile(crypto, url("image/webp", make(2 * FILE_PART + 5)));
+    expect(await read([one[0], one[1], await lockFilePart(crypto, key, vault, "f", png, 3)])).toBe("damaged");
+  });
+  it("refuse a fingerprint that all parts share but that is not the file's", async () => {
+    const ready = { ...(await prepareFile(crypto, url("image/jpeg", make(10)))), print: await crypto.sha256(utf8("other")) };
+    expect(await read([await lockFilePart(crypto, key, vault, "f", ready, 1)])).toBe("damaged");
+  });
+  it("hide the fingerprint", async () => {
+    const ready = await prepareFile(crypto, url("image/jpeg", make(100)));
+    expect(Buffer.from(await lockFilePart(crypto, key, vault, "f", ready, 1)).includes(ready.print)).toBe(false);
   });
   it("go on after a break with parts locked later", async () => {
     const file = make(2 * FILE_PART + 5), before = await parts(file), later = await parts(file);
@@ -217,6 +256,51 @@ describe("recovery and connecting", () => {
     expect(await problem(() => openWord(crypto, words, vault, id, "A".repeat(100_000)))).toBe("too_large");
     const big: NewWord = { headword: "س".repeat(200), fa: "س".repeat(500), example: "س".repeat(1000), addedAt: word.addedAt };
     expect(await openWord(crypto, words, vault, id, await lockWord(crypto, words, vault, id, big))).toEqual(big);
+  });
+});
+
+describe("a claim and a restart (finding 5)", () => {
+  it("always come with a new vault, key and recovery code", async () => {
+    const [a, b] = [await newVault(crypto), await newVault(crypto)];
+    expect(Requests.restart.safeParse(b.send).success).toBe(true);
+    expect(new Set([a.send.vaultId, b.send.vaultId]).size + new Set([a.code.text, b.code.text]).size + new Set([a.send.recoveryProof, b.send.recoveryProof]).size).toBe(6);
+    expect(b.key).not.toEqual(a.key);
+    expect(await openRecovery(crypto, b.code, b.send.vaultId, b.send.recoveryBody)).toEqual(b.key);
+    expect(await problem(() => openRecovery(crypto, a.code, b.send.vaultId, b.send.recoveryBody))).toBe("cannot_open");
+    expect(JSON.stringify(b.send)).not.toContain(b.code.secret);
+  });
+});
+
+describe("a word becomes a card (finding 7)", () => {
+  const word = { headword: "to follow up", fa: "پیگیری کردن", example: "I'll follow up.", addedAt: "1999-01-01T00:00:00.000Z" }, invite = VECTORS.wordsInviteHash;
+  const now = new Date("2026-12-28T10:00:00.000Z");
+  it("with the same id on every device, and another for another word or extension", async () => {
+    const card = await cardOfWord(crypto, invite, "w1", word, "deck", now);
+    expect(card).toMatchObject({ front: word.fa, back: word.headword, example: word.example, deckId: "deck", source: "word", createdAt: now.toISOString(), due: now.toISOString() });
+    expect((await cardOfWord(crypto, invite, "w1", { ...word, fa: "دیگر" }, "deck2")).id).toBe(card.id);
+    expect((await cardOfWord(crypto, invite, "w2", word, "deck")).id).not.toBe(card.id);
+    expect((await cardOfWord(crypto, VECTORS.inviteId, "w1", word, "deck")).id).not.toBe(card.id);
+  });
+  it("without the time the extension claims", async () => {
+    const card = await cardOfWord(crypto, invite, "w1", { ...word, addedAt: "2999-01-01T00:00:00.000Z" }, "deck", now);
+    expect(JSON.stringify(card)).not.toMatch(/2999|1999/);
+  });
+  it("as plain words, whatever marks the page had", async () => {
+    for (const [typed, plain] of [["**bold** and ==x==", "bold and x"], ["%r%red%r%", "red"], ["a\n• b", "a • b"], ["• one", "one"], ["1. 2. • three", "three"], ["۱. سلام", "سلام"], ["{{hidden}}", "hidden"], ["*%r%*b*%r%*", "b"], ["2 ** 3", "2 ** 3"], ["  a  \t b ", "a b"]]) {
+      const { back, front, example } = await cardOfWord(crypto, invite, "w", { ...word, headword: typed, fa: typed, example: typed }, "d", now);
+      expect([back, front, example]).toEqual([plain, plain, plain]);
+      const [line, ...more] = richLines(back);
+      expect([line.item, line.runs, more]).toEqual([undefined, [{ text: plain, marks: [] }], []]);
+    }
+    expect((await cardOfWord(crypto, invite, "w", { ...word, fa: "", example: undefined }, "d", now))).toMatchObject({ front: word.headword });
+  });
+  it("never from hidden direction marks or a wrong place, but the half-space of Persian is fine", async () => {
+    for (const mark of ["\u202e", "\u2066", "\u200f", "\u061c", "\u0085"]) {
+      expect(NewWord.safeParse({ ...word, fa: `a${mark}b` }).success).toBe(false);
+      expect(await problem(() => cardOfWord(crypto, invite, "w", { ...word, headword: `a${mark}b` }, "d"))).toBe("invalid");
+    }
+    expect(NewWord.safeParse({ ...word, fa: "می\u200cروم" }).success).toBe(true);
+    for (const [i, w] of [["x", "w"], [invite, "a/b"]]) expect(await problem(() => cardOfWord(crypto, i, w, word, "d"))).toBe("invalid");
   });
 });
 
@@ -280,6 +364,51 @@ describe("the contract", () => {
     expect(Answers.claim.safeParse({ token: newToken(crypto) }).success).toBe(true);
     expect(Answers.status.safeParse({ app: "other", api: 1, state: "new" }).success).toBe(false);
   });
+  it("says whether a package was stored now or was there before (finding 2)", () => {
+    expect(Answers.sent.safeParse({ seq: 3, stored: false }).success).toBe(true);
+    expect(Answers.sent.safeParse({ seq: 3 }).success).toBe(false);
+  });
+  it("shows after a removal who is left and whether the recovery code was changed (finding 3)", () => {
+    const row = { id: "d", name: "Phone", kind: "ios", role: "full", createdAt: "2026-12-28T10:00:00.000Z", lastSeen: "2026-12-28T10:00:00.000Z", current: true };
+    expect(Answers.removed.safeParse({ devices: [row], recoveryVersion: 2 }).success).toBe(true);
+    expect(Answers.removed.safeParse({ devices: [row] }).success).toBe(false);
+    expect([newCodeNeeded(1, 1), newCodeNeeded(1, 2)]).toEqual([false, true]);
+  });
+  it("gives a new token after a restart (finding 4)", () => {
+    expect(Answers.restart.safeParse({ token: newToken(crypto), recoveryVersion: 2 }).success).toBe(true);
+    expect(Answers.restart.safeParse({ recoveryVersion: 2 }).success).toBe(false);
+  });
+  it("reads the inbox in pages, and only words that never open leave it (finding 6)", async () => {
+    const item = (seq: number) => ({ seq, id: `w${seq}`, deviceId: "d", body: "AAAA" });
+    const page = (items: unknown[], more: unknown = false) => Answers.words.safeParse({ keys: [], items, more }).success;
+    expect([page([item(1), item(5)], true), page([]), page([item(1)]), page([{ ...item(1), seq: undefined }])]).toEqual([true, true, true, false]);
+    expect(Answers.words.safeParse({ keys: [], items: [] }).success).toBe(false);
+    expect(page(Array.from({ length: WORDS_LIMIT + 1 }, (_, i) => item(i + 1)))).toBe(false);
+    expect([readAfter(null), readAfter("7"), readAfter("-1"), readAfter("x"), readAfter("")]).toEqual([0, 7, undefined, undefined, undefined]);
+    const reasons: BoxProblem[] = ["damaged", "cannot_open", "update_app", "newer_box", "no_crypto", "invalid", "too_large", "wrong_code"];
+    expect(reasons.filter((c) => dropsWord(new BoxError(c)))).toEqual(["damaged", "cannot_open"]);
+    expect(dropsWord(new Error("network"))).toBe(false);
+  });
+  it("notices a server that lost what this device has already seen (finding 8)", () => {
+    expect([startsOver(5, 5), startsOver(5, 9), startsOver(0, 0), startsOver(5, 4), startsOver(5, 0)]).toEqual([false, false, false, true, true]);
+    expect(Answers.packages.safeParse({ items: [], more: false, last: 0 }).success).toBe(true);
+    expect(Answers.packages.safeParse({ items: [], more: false }).success).toBe(false);
+  });
+  it("says which device used a code first", () => {
+    expect(ERRORS.already_used).toBe(410);
+    expect(errorOf(410, { error: "already_used", by: "Laptop" })).toBe("already_used");
+    expect(Answers.used.safeParse({ error: "already_used", by: "Laptop" }).success).toBe(true);
+    expect(Answers.used.safeParse({ error: "already_used", by: "a\u202eb" }).success).toBe(false);
+  });
+  it("limits lists, order, numbers and times in answers", () => {
+    const row = { id: "d", name: "Phone", kind: "ios", role: "full", createdAt: "2026-12-28T10:00:00.000Z", lastSeen: "2026-12-28T10:00:00.000Z", current: true };
+    const removed = (devices: unknown[]) => Answers.removed.safeParse({ devices, recoveryVersion: 1 }).success;
+    expect([removed(Array(MAX_DEVICES).fill(row)), removed(Array(MAX_DEVICES + 1).fill(row)), removed([{ ...row, lastSeen: "x".repeat(1e5) }])]).toEqual([true, false, false]);
+    const list = (...seqs: number[]) => Answers.packages.safeParse({ items: seqs.map((seq) => ({ seq, id: `p${seq}`, bytes: 1 })), more: false, last: 9 }).success;
+    expect([list(1, 2, 9), list(2, 1), list(2, 2)]).toEqual([true, false, false]);
+    const file = (of: number, ...missing: number[]) => Answers.file.safeParse({ of, missing }).success;
+    expect([file(3, 1, 3), file(3, 4), file(3, 2, 2), file(3, 3, 1), file(9)]).toEqual([true, false, false, false, false]);
+  });
   it("never takes a strange answer for ours", () => {
     for (const [code, status] of Object.entries(ERRORS)) expect(errorOf(status, { error: code })).toBe(code);
     for (const [status, body] of [[401, "<html>"], [401, null], [401, {}], [200, { error: "not_connected" }], [403, { error: "not_connected" }], [500, { error: "toString" }], [429, { error: { code: 1027 } }]] as const) expect(errorOf(status, body)).toBe("server_busy");
@@ -299,11 +428,13 @@ describe("the contract", () => {
   it("reads the list of replaced packages", () => {
     expect(readReplaces(null)).toEqual([]);
     expect(readReplaces("3,4,4")).toEqual([3, 4]);
-    for (const bad of ["a", "1,", "1;2", "-1", "1.5", "9".repeat(30_000)]) expect(readReplaces(bad)).toBeUndefined();
+    const list = (n: number) => Array.from({ length: n }, (_, i) => 999_999_999_000_000 + i).join();
+    expect(readReplaces(list(200))?.length).toBe(200);
+    for (const bad of ["a", "1,", "1;2", "-1", "1.5", "0", "9".repeat(30_000), list(201), Array.from({ length: 201 }, (_, i) => i + 1).join()]) expect(readReplaces(bad)).toBeUndefined();
   });
 });
 
 it("keeps the fixed values fixed", async () => {
   // Every device out there depends on them. A change here is a new version of the format.
-  expect(toBase64url(await crypto.sha256(utf8(JSON.stringify(VECTORS))))).toMatchInlineSnapshot(`"NR8t45eY9bC7CyzGHQsrVoFwo9X4eu-C1iM_XEpBMao"`);
+  expect(toBase64url(await crypto.sha256(utf8(JSON.stringify(VECTORS))))).toMatchInlineSnapshot(`"B50HnP9Fg_c55cWG9dbXm6sItVFTnKZA_mTAZccTcLY"`);
 });

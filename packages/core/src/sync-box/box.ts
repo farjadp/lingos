@@ -10,7 +10,7 @@ import { BoxError, derive, fromBase64url, randomBytes, toBase64url, utf8, type B
  *   the rest      AES-256-GCM, with its 16-byte tag at the end
  *
  * Each box is tied to its purpose, the vault and its own id. A box moved to another place does not open.
- * A part of a file is also tied to its number and to how many parts there are.
+ * A part of a file is also tied to its number and to how many parts there are, and holds the fingerprint of the whole file.
  *
  *   data key   32 random bytes, on full devices only. Locks packages, files and the words keys
  *   words key  32 random bytes for each extension. Locks the words it adds, and opens nothing else
@@ -27,8 +27,10 @@ export const BOX_EXTRA = 1 + IV + TAG;
 /** No body is larger than this. A free server may compute for 10 ms for each request, and larger bodies come close. */
 export const MAX_BODY = 1024 * 1024;
 export const MAX_PACKAGE = MAX_BODY - BOX_EXTRA;
-/** Every part of a file has this many bytes, only the last one may have fewer. */
-export const FILE_PART = MAX_BODY - BOX_EXTRA;
+const PRINT = 32;
+/** Every part of a file holds this many bytes of it, only the last one may have fewer. */
+export const FILE_PART = MAX_BODY - BOX_EXTRA - PRINT;
+/** With its header. */
 export const MAX_FILE = 7 * 1024 * 1024;
 export const partCount = (fileBytes: number) => Math.max(1, Math.ceil(fileBytes / FILE_PART));
 export const MAX_PARTS = partCount(MAX_FILE);
@@ -79,7 +81,7 @@ async function open(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: st
   if (!isKey(key)) throw new BoxError("invalid");
   if (!(box instanceof Uint8Array) || box.length < BOX_EXTRA) throw new BoxError("damaged");
   if (box.length > max + BOX_EXTRA) throw new BoxError("too_large");
-  if (box[0] !== VERSION) throw new BoxError(box[0] > VERSION ? "update_app" : "damaged");
+  if (box[0] !== VERSION) throw new BoxError(box[0] > VERSION ? "newer_box" : "damaged");
   let plain: Bytes;
   try {
     plain = await crypto.decrypt(key, box.slice(1, 1 + IV), box.slice(1 + IV), where);
@@ -105,6 +107,10 @@ function content(plain: Bytes): Record<string, unknown> {
 }
 
 // Packages of records. What a record is belongs to the merge engine: check each one with its `parseRecord`.
+//
+// One id means one fixed set of records. The device saves the id together with exactly these records before the first
+// try, and sends the same again until the server has answered. Records that were added meanwhile go under a new id.
+// Otherwise the server keeps the first version, and the device believes that the newer records have arrived.
 
 const packed = (records: readonly unknown[]) => utf8(JSON.stringify({ v: 1, records }));
 
@@ -140,34 +146,94 @@ export function splitRecords<T>(records: Iterable<T>): { packages: T[][]; tooLar
   return { packages, tooLarge };
 }
 
-// Pictures and sounds, in parts, under the id they already have. The content of an id never changes, so an upload can
-// go on later, or on another device, with only the parts that are missing.
+// Pictures and sounds, under the id they already have. What travels is always this content, never the data URL:
+//
+//   byte 0        1, the version of this content
+//   byte 1        length of the type
+//   then          the type, such as image/jpeg, in small letters and without parameters
+//   the rest      the picture or sound itself
+//
+// It is cut into parts. Inside its lock, each part starts with the SHA-256 of the whole content. The server never sees
+// that fingerprint, because it would show which known file somebody has.
+//
+// The content of an id never changes, so an upload can go on later, or on another device, with the missing parts.
+// Repair, when the parts on the server do not open together: a device that has the original deletes the file there and
+// sends it again. A device without the original never deletes it.
 
-/** Part `n` of a file, counted from 1. */
-export async function lockFilePart(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, file: Bytes, n: number): Promise<Bytes> {
-  if (!(file instanceof Uint8Array)) throw new BoxError("invalid");
-  if (file.length > MAX_FILE) throw new BoxError("too_large");
-  const of = partCount(file.length);
-  if (!Number.isInteger(n) || n < 1 || n > of) throw new BoxError("invalid");
-  return lock(crypto, key, "file", vaultId, id, file.slice((n - 1) * FILE_PART, n * FILE_PART), FILE_PART, { n, of });
+const TYPE = /^(image|audio)\/[a-z0-9][a-z0-9.-]{0,60}$/;
+
+/** `data` is a `Media.data`. Two devices that write the same type differently still make the same content. */
+export function fileContent(data: string): Bytes {
+  const comma = typeof data === "string" ? data.slice(0, 200).indexOf(",") : -1;
+  const head = /^data:([^;,]+)((?:;[^;,]*)*);base64$/i.exec(data?.slice(0, Math.max(comma, 0)) ?? "");
+  const type = head?.[1].trim().toLowerCase() ?? "";
+  // No image/svg+xml: it can hold scripts.
+  if (!TYPE.test(type)) throw new BoxError("invalid");
+  if (data.length > MAX_FILE * 1.4) throw new BoxError("too_large");
+  let raw: string;
+  try {
+    raw = atob(data.slice(comma + 1));
+  } catch {
+    throw new BoxError("invalid");
+  }
+  const start = 2 + type.length;
+  if (start + raw.length > MAX_FILE) throw new BoxError("too_large");
+  const all = new Uint8Array(start + raw.length);
+  all[0] = 1;
+  all[1] = type.length;
+  all.set(utf8(type), 2);
+  for (let i = 0; i < raw.length; i++) all[start + i] = raw.charCodeAt(i);
+  return all;
 }
 
-/** All parts in order. One that is missing, repeated, swapped, cut off or from another file stops everything. */
-export async function openFile(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, parts: readonly Bytes[]): Promise<Bytes> {
+/** The opposite: a data URL for `Media.data`. */
+export function mediaData(file: Bytes): string {
+  if (file.length < 2 || file[0] < 1) throw new BoxError("damaged");
+  if (file[0] > 1) throw new BoxError("update_app");
+  const start = 2 + file[1], type = String.fromCharCode(...file.slice(2, start));
+  if (file.length < start || !TYPE.test(type)) throw new BoxError("damaged");
+  let raw = "";
+  for (let i = start; i < file.length; i += 0x8000) raw += String.fromCharCode(...file.subarray(i, i + 0x8000));
+  return `data:${type};base64,${btoa(raw)}`;
+}
+
+export interface LockableFile { readonly content: Bytes; readonly print: Bytes; readonly of: number }
+export async function prepareFile(crypto: BoxCrypto, data: string): Promise<LockableFile> {
+  const content = fileContent(data);
+  return { content, print: await crypto.sha256(content), of: partCount(content.length) };
+}
+
+/** Part `n` of a file, counted from 1. */
+export async function lockFilePart(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, { content, print, of }: LockableFile, n: number): Promise<Bytes> {
+  if (!Number.isInteger(n) || n < 1 || n > of || print.length !== PRINT) throw new BoxError("invalid");
+  const piece = content.subarray((n - 1) * FILE_PART, n * FILE_PART), plain = new Uint8Array(PRINT + piece.length);
+  plain.set(print);
+  plain.set(piece, PRINT);
+  return lock(crypto, key, "file", vaultId, id, plain, PRINT + FILE_PART, { n, of });
+}
+
+/**
+ * All parts in order, back to a `Media.data`. One that is missing, repeated, swapped, cut off, or from another file stops
+ * everything, also when that other file was locked under the same id.
+ */
+export async function openFile(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, parts: readonly Bytes[]): Promise<string> {
   const of = parts.length;
   if (!of) throw new BoxError("damaged");
   if (of > MAX_PARTS) throw new BoxError("too_large");
   const opened: Bytes[] = [];
   for (const [i, box] of parts.entries()) {
-    const plain = await open(crypto, key, "file", vaultId, id, box, FILE_PART, { n: i + 1, of });
-    if (i < of - 1 ? plain.length !== FILE_PART : of > 1 && !plain.length) throw new BoxError("damaged");
+    const plain = await open(crypto, key, "file", vaultId, id, box, PRINT + FILE_PART, { n: i + 1, of });
+    const size = plain.length - PRINT;
+    if (size < 1 || (i < of - 1 && size !== FILE_PART) || !equal(plain, opened[0] ?? plain)) throw new BoxError("damaged");
     opened.push(plain);
   }
-  const file = new Uint8Array(opened.reduce((n, p) => n + p.length, 0));
-  if (file.length > MAX_FILE) throw new BoxError("too_large");
-  opened.forEach((p, i) => file.set(p, i * FILE_PART));
-  return file;
+  const content = new Uint8Array(opened.reduce((n, p) => n + p.length - PRINT, 0));
+  if (content.length > MAX_FILE) throw new BoxError("too_large");
+  opened.forEach((p, i) => content.set(p.subarray(PRINT), i * FILE_PART));
+  if (!equal(opened[0], await crypto.sha256(content))) throw new BoxError("damaged");
+  return mediaData(content);
 }
+const equal = (a: Bytes, b: Bytes) => a.length >= PRINT && b.length >= PRINT && a.subarray(0, PRINT).every((x, i) => x === b[i]);
 
 // Keys inside boxes. They travel in JSON, so as base64url.
 
@@ -189,6 +255,16 @@ export const lockRecovery = async (crypto: BoxCrypto, code: Code<"recovery">, va
   ({ recoveryProof: await recoveryProof(crypto, code), recoveryBody: await lockKey(crypto, await recoveryKey(crypto, code), "recovery", vaultId, "copy", key) });
 export const openRecovery = async (crypto: BoxCrypto, code: Code<"recovery">, vaultId: string, recoveryBody: string) =>
   (await openKey(crypto, await recoveryKey(crypto, code), "recovery", vaultId, "copy", recoveryBody)) as DataKey;
+
+/**
+ * What a claim and a restart are made of. Everything in it is new, always together: a restart that keeps the recovery
+ * code would leave the person who stole it a way back. Save all of it on the device before sending. When the answer gets
+ * lost, `/recover` with this code gives a new token.
+ */
+export async function newVault(crypto: BoxCrypto) {
+  const vaultId = newVaultId(crypto), key = newDataKey(crypto), code = newCode(crypto, "recovery");
+  return { key, code, send: { vaultId, ...(await lockRecovery(crypto, code, vaultId, key)) } };
+}
 
 const kindOf = { full: "connect_full", words: "connect_words" } as const;
 const roleOf = (code: Code<"connect_full" | "connect_words">): Role => (code.kind === "connect_words" ? "words" : "full");
@@ -226,8 +302,10 @@ export const openWordsKey = async (crypto: BoxCrypto, key: DataKey, vaultId: str
 
 // Words from the extension. Whoever steals its key can write these, so they are checked like input from a stranger.
 
-const line = (max: number) => z.string().max(max).refine((s) => !/[\u0000-\u0008\u000b-\u001f\u007f]/.test(s));
-/** Plain text from a web page, without the marks of card text. */
+/** Direction marks can make a text look like another one. The half-space of Persian is not one of them. */
+export const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const line = (max: number) => z.string().max(max).refine((s) => !HIDDEN.test(s));
+/** Plain text from a web page, without the marks of card text. The extension takes hidden characters out before it locks. */
 export const NewWord = z.strictObject({ headword: line(200).refine((s) => s.trim() !== ""), fa: line(500), example: line(1000).optional(), addedAt: z.iso.datetime() });
 export type NewWord = z.infer<typeof NewWord>;
 
@@ -241,3 +319,9 @@ export async function openWord(crypto: BoxCrypto, key: WordsKey, vaultId: string
   if (!ok.success) throw new BoxError("damaged");
   return ok.data;
 }
+
+/**
+ * What to do with a word that did not open. `damaged` and `cannot_open` never get better, so it leaves the inbox and the
+ * next ones have room. Everything else may work later, for example after an update of the app.
+ */
+export const dropsWord = (e: unknown) => e instanceof BoxError && (e.code === "damaged" || e.code === "cannot_open");
