@@ -4,13 +4,16 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
 import { CLAUDE_KEY, KEY, PASSWORD, startServer } from "./server.mjs";
+import { watch } from "./watch.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const { base: B, ai, tmp, stop, log } = await startServer(Number(process.env.E2E_PORT ?? 4180));
 
 let failed = 0;
+const seen = watch(() => { console.log(log().slice(-1500)); stop(); });
 const ok = (name, cond) => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
   if (!cond) failed++;
 };
@@ -704,10 +707,10 @@ try {
   for (let i = 0; i < 6; i++) {
     await x.setExtraHTTPHeaders({ "x-forwarded-for": `203.0.113.${i}` });
     await x.fill("#password", `guess ${i}`);
-    const done = x.waitForResponse((r) => r.request().method() === "POST");
     await x.click("button:has-text('ورود')");
-    await (await done).finished();
-    await x.waitForSelector("button:has-text('ورود'):enabled");
+    // The form empties the field together with showing its answer, so an older message is never read.
+    // Not response.finished(): Next cancels the stream once it has the answer, and then that never settles.
+    await x.waitForFunction(() => !document.querySelector("#password").value && !document.querySelector("form button").disabled);
     answers.push(await x.locator("[role=alert].error").innerText());
   }
   ok("a made-up address gives no extra tries", answers.slice(0, 5).every((t) => t.includes("درست نیست")) && answers[5].includes("تلاش‌ها زیاد شد"));
