@@ -57,11 +57,21 @@ Without AI, practice, review, dictionary and ready-made sentences all work.
 
 ## Mobile
 
+The quickest way needs no app. With the server running:
+
+```bash
+npm run phone
+```
+
+Scan the code with the phone's camera. To keep it like an app, open the browser's share menu and choose "Add to Home Screen". Do it before you practise: on iPhone the home screen app keeps its own data, apart from Safari.
+
+For the mobile app itself:
+
 ```bash
 npm run mobile
 ```
 
-Scan the code with Expo Go. Expo Go must support the same SDK as this app (58); if your store has an older one, build it on your own iPhone with a cable: `npx expo run:ios --device` in `apps/mobile`. In the app settings, enter the address of your server, for example `http://192.168.1.10:3000`. The phone and the server must be on the same Wi-Fi. Outside your home network the address must be https.
+Scan this code with Expo Go, not the camera alone. Expo Go must support the same SDK as this app (58); if your store has an older one, build it on your own iPhone with a cable: `npx expo run:ios --device` in `apps/mobile`. In the app settings, enter the address of your server, for example `http://192.168.1.10:3000`. The phone and the server must be on the same Wi-Fi. Outside your home network the address must be https.
 
 Review, practice and the word list work with no server. To speak instead of type, use the microphone on the phone keyboard.
 

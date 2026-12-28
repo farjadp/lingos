@@ -9,10 +9,12 @@
     "dev": "npm run dev -w apps/web",
     "build": "npm run build -w apps/web",
     "start": "npm run start -w apps/web",
-    "mobile": "npm run start -w apps/mobile",
+    "phone": "node scripts/phone.mjs",
+    "mobile": "node scripts/phone.mjs --expo",
     "admin:password": "node apps/web/scripts/set-password.mjs",
     "lint": "npm run lint -w apps/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
-  }
+  },
+  "devDependencies": { "toqr": "^0.1.1" }
 }
