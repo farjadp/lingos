@@ -30,10 +30,14 @@ describe("the font of the site", () => {
   });
 
   it("stops a public build with Kalameh until its licence code is given", () => {
-    for (const KALAMEH_LICENCE of [undefined, "", " "]) expect(() => chooseFont({ SITE_URL, KALAMEH_LICENCE }, full)).toThrow("public address and contains Kalameh");
+    for (const KALAMEH_LICENCE of [undefined, "", " "]) expect(() => chooseFont({ SITE_URL, KALAMEH_LICENCE }, full)).toThrow("for the public (SITE_URL) and contains Kalameh");
     for (const KALAMEH_LICENCE of ["yes", "true", ".....", "*/ {}"]) expect(() => chooseFont({ SITE_URL, KALAMEH_LICENCE }, full)).toThrow("6 characters");
     expect(chooseFont({ SITE_URL, KALAMEH_LICENCE: "000000" }, full)).toBe("kalameh");
     expect(chooseFont({ SITE_URL, SITE_FONT: "rubik" }, full)).toBe("rubik");
+    // Each setting of a public site is enough, also without the address.
+    expect(() => chooseFont({ SITE_LISTED: "true" }, full)).toThrow("(SITE_LISTED)");
+    expect(() => chooseFont({ LINGOS_WEB_APP_URL: "https://app.example.com" }, full)).toThrow("(LINGOS_WEB_APP_URL)");
+    expect(chooseFont({ SITE_LISTED: "false", LINGOS_WEB_APP_URL: " " }, full)).toBe("kalameh");
   });
 
   it("takes the notice from the licence file, and stops when it is not there", () => {

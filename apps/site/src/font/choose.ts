@@ -16,7 +16,7 @@ export function licenceNotice(text: string, code?: string) {
   return code?.trim() ? notice.replace("(.....)", `(${code.trim()})`) : notice;
 }
 
-/** Kalameh when its files are here, otherwise Rubik. A build for a public address stops until Kalameh is allowed there. */
+/** Kalameh when its files are here, otherwise Rubik. A build for the public stops until Kalameh is allowed there. */
 export function chooseFont(env: Record<string, string | undefined>, folder: string): "kalameh" | "rubik" {
   const wanted = env.SITE_FONT?.trim();
   if (wanted && wanted !== "rubik") throw new Error("SITE_FONT can only be rubik. Leave it empty to use Kalameh when its files are here.");
@@ -30,9 +30,11 @@ export function chooseFont(env: Record<string, string | undefined>, folder: stri
 
   const code = env.KALAMEH_LICENCE?.trim();
   if (code && !/^[0-9a-z]{6}$/i.test(code)) throw new Error("KALAMEH_LICENCE must be the 6 characters of the licence code.");
-  if (env.SITE_URL?.trim() && !code)
+  const listed = env.SITE_LISTED?.trim();
+  const isPublic = [env.SITE_URL?.trim() && "SITE_URL", listed && listed !== "false" && "SITE_LISTED", env.LINGOS_WEB_APP_URL?.trim() && "LINGOS_WEB_APP_URL"].filter(Boolean);
+  if (isPublic.length && !code)
     throw new Error(
-      "This build is for a public address and contains Kalameh, a bought font. "
+      `This build is for the public (${isPublic.join(", ")}) and contains Kalameh, a bought font. `
       + "To publish with it, set KALAMEH_LICENCE to the licence code issued for this site. To publish with the free font, set SITE_FONT=rubik. "
       + "See apps/site/private-font/README.md.",
     );

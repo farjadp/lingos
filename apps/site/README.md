@@ -30,7 +30,7 @@ Read when the site is built. See `.env.example`.
 | `LINGOS_WEB_APP_URL` | "Not released yet" | Every main button opens the web app, and the status changes |
 | `ASHAVID_URL` | The name AshaVid is plain text | It is a link |
 | `SITE_FONT` | Kalameh when its files are in `private-font`, otherwise Rubik | `rubik` always uses Rubik |
-| `KALAMEH_LICENCE` | A build with Kalameh and `SITE_URL` stops | The licence code goes where the licence asks for it |
+| `KALAMEH_LICENCE` | A public build with Kalameh stops | The licence code goes where the licence asks for it |
 
 Search engines may list the site only when `SITE_LISTED` is `true` and both the address and the contact are set. `robots.txt` and `sitemap.xml` are read from the root of a domain, so under a path the `noindex` tag does the work and the sitemap has to be handed in by hand. Put them in the environment for `npm run site`: `apps/site/.env.local` does not reach the privacy and support pages.
 
