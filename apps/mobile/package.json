@@ -1,6 +1,7 @@
 {
   "name": "@lingos/mobile",
   "version": "0.3.0",
+  "license": "MIT",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
