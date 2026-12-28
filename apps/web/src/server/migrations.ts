@@ -61,4 +61,16 @@ export const MIGRATIONS: { id: number; name: string; sql: string[] }[] = [
       `create index ai_usage_at on ai_usage (at)`,
     ],
   },
+  {
+    id: 2,
+    name: "known admin devices",
+    sql: [
+      `create table admin_devices (
+        token_hash text primary key,
+        created_at timestamptz not null default now(),
+        expires_at timestamptz not null
+      )`,
+      `alter table login_attempts add column stranger boolean not null default true`,
+    ],
+  },
 ];
