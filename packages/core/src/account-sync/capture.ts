@@ -1,8 +1,8 @@
 import type { Dump } from "../backup";
 import { myWords } from "../mywords";
-import { joinCell } from "./merge";
+import { isWritten, joinCell, type Conflict } from "./merge";
 import {
-  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, isReadyDeck, lacks, markOf, pastFor, RECORD_FORMAT, recordKey, ruleOf,
+  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, isReadyDeck, lacks, LOCAL_META, markOf, pastFor, RECORD_FORMAT, recordKey, ruleOf,
   RECORD_TABLES, same, seenOf, SETTINGS, specOf, ticker,
   type Cell, type Clock, type RecordSet, type RecordTable, type Stamp, type SyncRecord,
 } from "./record";
@@ -18,6 +18,10 @@ export interface Captured {
   skipped: Skipped[];
   /** Set when things are gone in a way that looks like lost data and not like deletes. */
   confirm: Missing | null;
+  /** The answer is about "delete everything", so its marks go as well when things are restored. */
+  wiped: boolean;
+  /** Texts that this device replaced while its lost data was restored. */
+  overwritten: Conflict[];
 }
 
 /** How many of the things this device had are gone, for each table. */
@@ -54,7 +58,7 @@ function itemsOf(rows: DeviceRows, base: RecordSet) {
   for (const m of rows.meta ?? []) {
     const key = m.key as string;
     if (Object.hasOwn(SETTINGS, key)) add("settings", key, { value: m.value });
-    else if (!["hidden", "knownWords", "myWords", "lastExport"].includes(key)) skipped.push({ table: "meta", id: key, field: "value" });
+    else if (!["hidden", "knownWords", "myWords", ...LOCAL_META].includes(key)) skipped.push({ table: "meta", id: key, field: "value" });
   }
 
   const reviewed = new Set((rows.reviews ?? []).map((r) => r.cardId));
@@ -87,17 +91,54 @@ function itemsOf(rows: DeviceRows, base: RecordSet) {
 export function captureChanges(base: RecordSet, rows: DeviceRows, clock: Clock, answer?: MissingAnswer): Captured {
   const next = ticker(base.values(), clock);
   const { items, skipped } = itemsOf(rows, base);
-  const { unexplained, confirm } = findMissing(base, items, rows);
-  return { ...capture(base, items, () => next(), false, answer === "restore" ? unexplained : new Set()), skipped, confirm: answer ? null : confirm };
+  const { unexplained, confirm, wiped, newlyHidden } = findMissing(base, items, rows);
+  if (answer !== "restore") return { ...capture(base, items, () => next(), false, new Set()), skipped, confirm: answer ? null : confirm, wiped, overwritten: [] };
+  // "Delete everything" also hides all ready-made things. That is taken back too.
+  const kept = wiped ? items.filter((x) => x.table !== "hidden" || !newlyHidden.has(x.id)) : items;
+  const captured = capture(base, kept, () => next(), false, unexplained);
+  return { ...captured, skipped, confirm: null, wiped, overwritten: overwrittenBy(base, captured) };
+}
+
+/**
+ * Texts that are different on this device now. After an older file replaced everything these can be
+ * newer texts from another device, and nothing here can tell that from an edit. So the learner sees them.
+ */
+function overwrittenBy(base: RecordSet, { records, changed }: Pick<Captured, "records" | "changed">): Conflict[] {
+  return changed.flatMap((k) => {
+    const [was, now] = [base.get(k), records.get(k)!];
+    if (!was?.life.on || !now.life.on) return [];
+    return Object.entries(was.cells).flatMap(([f, c]): Conflict[] => {
+      const kept = now.cells[f]?.v ?? null;
+      if (ruleOf(was.table, f) !== "last" || !isWritten(was, f) || c.v === null || c.v === "" || same(c.v, kept) || (isReady(was) && c.at === BIRTH)) return [];
+      return [{ table: was.table, id: was.id, field: f, kept, dropped: c.v, reason: "changed" }];
+    });
+  });
 }
 
 /** From this many on, and at least half of a table, deletes that leave no trace are asked about. */
 const MANY_GONE = 5;
 
+/** The learner's own work, one record for each thing. */
+const WORK: RecordTable[] = RECORD_TABLES.filter((t) => t !== "settings" && t !== "hidden");
+/** These leave a trace when they are deleted: the id of the thing, its card or its situation goes to `hidden`. */
+const TRACED: RecordTable[] = ["decks", "cards", "situations", "reviews", "exercises", "attempts"];
+const LISTED = { known: "knownWords", words: "myWords" } as const;
+
+type Reason =
+  /** A delete that left a trace: the id in `hidden` that explains it. */
+  | { hiddenId: string }
+  /** sure: the apps never do this. maybe: only the number tells. with: gone together with its chat, mistake or word. */
+  | "sure" | "maybe" | "with";
+
 /**
  * Tell deletes from lost data. The apps write down each card, situation and deck they delete, delete
  * reviews and answers only with their card or situation, and never delete a setting. So a thing that
  * is gone without that was not deleted by the learner, or is a delete that left no trace.
+ *
+ * An id that was hidden before explains nothing: what was still there after that was kept.
+ *
+ * "Delete everything" leaves a trace for ready-made things and looks like many deletes. It is asked
+ * about too, because the learner may have meant only this device.
  *
  * A few chats, words or mistakes lost by themselves look the same as a few deletes. Nothing here can
  * tell them apart.
@@ -106,7 +147,8 @@ function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
   const v = look(base);
   const here = new Set(items.map(recordKey));
   for (const x of items) if (specOf(x.table).frozen) here.add(`${x.table}/${baseId(x.id)}`);
-  const hidden = new Set(idList(metaOf(rows, "hidden")));
+  const isHere = (r: SyncRecord) => here.has(recordKey(r)) || (!!specOf(r.table).frozen && here.has(`${r.table}/${baseId(r.id)}`));
+  const newlyHidden = new Set(idList(metaOf(rows, "hidden")).filter((id) => !v.hidden.has(id)));
   const lists = new Map<string, Set<unknown>>();
   const uses = (t: RowTable, f: string, id: unknown) => {
     const key = `${t}.${f}`;
@@ -114,62 +156,101 @@ function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
     return lists.get(key)!.has(id);
   };
   const row = (t: RowTable, id: unknown) => uses(t, "id", id);
-  const listed = { known: "knownWords", words: "myWords", hidden: "hidden" } as const;
 
-  /** no: a normal delete. sure: the apps never do this. maybe: only the number tells. with: gone with its chat or mistake. */
-  const judge = (r: SyncRecord): "no" | "sure" | "maybe" | "with" => {
+  const trace = (...ids: unknown[]): Reason | undefined => {
+    const hiddenId = ids.find((id) => newlyHidden.has(id as string));
+    return hiddenId === undefined ? undefined : { hiddenId: hiddenId as string };
+  };
+  /** A card made from the learner's word is deleted with the word, and leaves no trace. */
+  const withWord = (card: SyncRecord) => {
+    const word = v.get("words", valueOf(card, "sourceId"));
+    return !!word?.life.on && !here.has(recordKey(word)) && !row("cards", card.id);
+  };
+  const judge = (r: SyncRecord): Reason => {
     const f = v.values(r);
-    const child = (t: "cards" | "situations", id: unknown) => {
-      if (hidden.has(id as string)) return "no";
-      const parent = v.get(t, id);
-      if (t === "cards" && parent && hidden.has(v.values(parent).deckId as string)) return "no";
-      return row(t, id) ? "sure" : "maybe";
-    };
     switch (r.table) {
-      case "cards": return hidden.has(r.id) || hidden.has(f.deckId as string) ? "no" : "maybe";
-      case "situations": return hidden.has(r.id) ? "no" : "maybe";
-      case "decks": return hidden.has(r.id) ? "no" : uses("cards", "deckId", r.id) ? "sure" : "maybe";
-      case "reviews": return child("cards", f.cardId);
+      case "cards": return uses("reviews", "cardId", r.id) ? "sure" : (trace(r.id, f.deckId) ?? (withWord(r) ? "with" : "maybe"));
+      case "situations": return uses("attempts", "situationId", r.id) || uses("exercises", "situationId", r.id) ? "sure" : (trace(r.id) ?? "maybe");
+      case "decks": return uses("cards", "deckId", r.id) ? "sure" : (trace(r.id) ?? "maybe");
+      case "reviews": {
+        const card = v.get("cards", f.cardId);
+        return row("cards", f.cardId) ? "sure" : (trace(f.cardId, card && v.values(card).deckId) ?? (card && withWord(card) ? "with" : "maybe"));
+      }
       case "exercises":
-      case "attempts": return child("situations", f.situationId);
+      case "attempts": return row("situations", f.situationId) ? "sure" : (trace(f.situationId) ?? "maybe");
       case "messages": return row("chats", f.chatId) ? "sure" : "with";
       case "occurrences": return row("errors", f.errorId) ? "maybe" : "with";
       case "chats": return uses("messages", "chatId", r.id) ? "sure" : "maybe";
       case "errors": return uses("occurrences", "errorId", r.id) ? "sure" : "maybe";
-      case "settings": return "sure";
-      case "hidden": return "no";
-      default: return metaOf(rows, listed[r.table]) === undefined ? "sure" : "maybe";
+      case "known":
+      case "words": return metaOf(rows, LISTED[r.table]) === undefined ? "sure" : "maybe";
+      default: return "sure";
     }
   };
 
+  const mine = (r: SyncRecord) => r.life.on && v.visible(r) && (!isReady(r) || (r.table === "cards" && valueOf(r, "edited") === true));
+  const found = RECORD_TABLES.filter((t) => t !== "hidden").map((table) => {
+    const all = v.all(table).filter((r) => mine(r) && (table !== "settings" || valueOf(r, "value") !== null));
+    return { table, all, away: all.filter((r) => !isHere(r)).map((r) => ({ r, why: judge(r) })) };
+  });
+
+  const work = found.filter((x) => WORK.includes(x.table) && x.all.length);
+  const everything = work.length > 0 && work.every((x) => x.away.length === x.all.length);
+  let wiped = everything && newlyHidden.size > 1;
+  // Not one row of anything, not even ready-made ones: this database is new.
+  let ask = wiped || (work.length > 0 && Object.values(rows).every((list) => !list?.length));
+  for (const { table, all, away } of found) {
+    if (!away.length) continue;
+    const traces = new Set(away.flatMap((x) => (typeof x.why === "object" ? [x.why.hiddenId] : [])));
+    const others = away.filter((x) => x.why === "sure" || x.why === "maybe").length;
+    const empty = away.length === all.length;
+    // A table emptied by one delete is normal: the only deck, or the only situation.
+    if (empty && traces.size > 1) ask = wiped = true;
+    // For things that leave no trace, one row is a normal delete.
+    ask ||= away.some((x) => x.why === "sure") || (empty && others > 0 && (TRACED.includes(table) || others > 1)) || (others >= MANY_GONE && others * 2 >= all.length);
+  }
+
   const unexplained = new Set<string>();
   const missing: Missing = {};
-  let ask = false;
-  for (const t of RECORD_TABLES) {
-    const all = v.all(t).filter((r) => r.life.on && !isReady(r) && v.visible(r) && (t !== "settings" || valueOf(r, "value") !== null));
-    const away = all.filter((r) => !here.has(recordKey(r)) && !(specOf(t).frozen && here.has(`${t}/${baseId(r.id)}`)));
-    const found = away.map((r) => [r, judge(r)] as const).filter(([r, x]) => {
-      if (x !== "no") unexplained.add(recordKey(r));
-      return x === "sure" || x === "maybe";
-    });
-    if (!found.length) continue;
-    missing[t] = { gone: found.length, of: all.length };
-    // These leave a trace when they are deleted, so an empty table is a bad sign even with one row.
-    // For the others one row is a normal delete.
-    const traced = t === "cards" || t === "situations" || t === "decks" || t === "reviews" || t === "exercises" || t === "attempts";
-    ask ||= found.some(([, x]) => x === "sure") || (away.length === all.length && (traced || found.length > 1)) || (found.length >= MANY_GONE && found.length * 2 >= all.length);
+  for (const { table, all, away } of found) {
+    const lost = wiped ? away : away.filter((x) => typeof x.why === "string");
+    for (const { r } of lost) unexplained.add(recordKey(r));
+    const gone = lost.filter((x) => wiped || x.why !== "with").length;
+    if (gone) missing[table] = { gone, of: all.length };
   }
   if (ask) for (const r of v.all("hidden")) if (metaOf(rows, "hidden") === undefined && r.life.on) unexplained.add(recordKey(r));
-  return { unexplained, confirm: ask ? missing : null };
+  return { unexplained, confirm: ask ? missing : null, wiped, newlyHidden };
+}
+
+/**
+ * A device that joins can have ready-made things hidden, for example because everything was deleted
+ * on it before. That would take away the work that the account has on them, so it is asked about.
+ */
+export function hiddenByJoin(account: RecordSet, rows: DeviceRows): Missing | null {
+  const v = look(account);
+  const ids = new Set(idList(metaOf(rows, "hidden")).filter((id) => isReadyDeck(id) && !v.hidden.has(id)));
+  if (ids.size < 2) return null;
+  const missing: Missing = {};
+  for (const t of ["cards", "reviews", "attempts"] as const) {
+    const all = v.all(t).filter((r) => r.life.on && v.visible(r) && (t !== "cards" || !isReady(r) || valueOf(r, "edited") === true));
+    const gone = all.filter((r) => {
+      const card = t === "reviews" ? v.get("cards", valueOf(r, "cardId")) : r;
+      const of = t === "attempts" ? [valueOf(r, "situationId")] : [card?.id, card && valueOf(card, "deckId")];
+      return of.some((id) => ids.has(id as string));
+    }).length;
+    if (gone) missing[t] = { gone, of: all.length };
+  }
+  return Object.keys(missing).length ? missing : null;
 }
 
 /**
  * The first time: the device has data and no records yet. Nobody knows when it changed, so
  * everything gets the oldest time, and a change made with the account always wins over it.
  */
-export function captureFirst(rows: DeviceRows): Captured {
+export function captureFirst(rows: DeviceRows, answer?: MissingAnswer): Captured {
   const { items, skipped } = itemsOf(rows, new Map());
-  return { ...capture(new Map(), items, (edited) => (edited ? BIRTH_EDITED : BIRTH), true, new Set()), skipped, confirm: null };
+  const kept = answer === "restore" ? items.filter((x) => x.table !== "hidden" || !isReadyDeck(x.id)) : items;
+  return { ...capture(new Map(), kept, (edited) => (edited ? BIRTH_EDITED : BIRTH), true, new Set()), skipped, confirm: null, wiped: answer === "restore", overwritten: [] };
 }
 
 /** Records of a backup file of any version, to join with a device. Read it with `parseBackup` first. */

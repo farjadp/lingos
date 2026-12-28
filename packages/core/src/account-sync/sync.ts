@@ -1,17 +1,19 @@
-import { captureChanges, captureFirst, type Missing, type MissingAnswer, type Skipped } from "./capture";
+import { captureChanges, captureFirst, hiddenByJoin, type Missing, type MissingAnswer, type Skipped } from "./capture";
 import { findLosses, mergeSets, toSet, withPast, type Conflict } from "./merge";
-import { BIRTH, isReady, knew, markOf, MAX_TIME, pastFor, recordKey, same, seenOf, stampsOf, stampTime, ticker, type Clock, type RecordSet, type RecordTable, type SyncRecord } from "./record";
-import { applyRecords, look, valueOf, type DeviceRows, type RowChanges } from "./view";
+import { BIRTH, deviceOf, goodClock, isReady, knew, markOf, NO_READY, pastFor, recordKey, same, seenOf, stampsOf, stampTime, ticker, type Clock, type RecordSet, type RecordTable, type Stamp, type SyncRecord } from "./record";
+import { applyRecords, look, metaOf, valueOf, type DeviceRows, type RowChanges } from "./view";
 
 /** What a device keeps next to its tables. It is not part of a backup. */
 export interface SyncState {
   records: SyncRecord[];
   /** Keys of records the account does not have yet. */
   pending: string[];
+  /** The times this device gave to changes since it joined, from and to. Everything the account has is one range. */
+  own?: [Stamp, Stamp][];
 }
 
 export interface SyncInput {
-  /** null: this device joins now. */
+  /** null: this device joins now. Give it everything the account has in this first step. */
   state: SyncState | null;
   /** Read in the same transaction that saves the result. */
   rows: DeviceRows;
@@ -28,11 +30,16 @@ export interface SyncResult {
   state: SyncState;
   changes: RowChanges;
   /**
-   * Things are gone from this device as if its data was lost or replaced. Nothing was done: `state` is
-   * unchanged, and `remote` and `add` were not used, so do not move the place in the account forward.
-   * Ask the learner, then call again with the same input and `missing`.
+   * Things are gone from this device as if its data was lost, replaced or all deleted, or a device that
+   * joins would hide them. Nothing was done: save nothing, and do not move the place in the account
+   * forward. Ask the learner, then call again with the same input and `missing`.
    */
   confirm: Missing | null;
+  /**
+   * Another device uses the id of this one, for example because this phone was copied or restored from
+   * a system backup. Nothing was done: save nothing. Call `renameDevice` with a new id, then sync again.
+   */
+  idInUse: boolean;
   /**
    * What the learner wrote that lost. Save it in the same transaction as `state`: it is told once, on
    * one device, and nothing else remembers it.
@@ -53,17 +60,22 @@ const DAY = 86400000;
  * `state.pending`, and call `acknowledge` with those that were accepted.
  */
 export function syncDevice({ state, rows, remote = [], add = new Map(), missing, clock }: SyncInput): SyncResult {
-  const captured = state ? captureChanges(toSet(state.records), rows, clock, missing) : captureFirst(rows);
-  const wrongClock = !(clock.now.getTime() < MAX_TIME);
-  if (state && captured.confirm)
-    return { state, changes: { put: {}, del: {}, missingMedia: [] }, confirm: captured.confirm, conflicts: [], skipped: captured.skipped, clockWarning: wrongClock };
-
   const arrived = [...remote];
   const incoming = toSet(arrived);
+  const captured = state ? captureChanges(toSet(state.records), rows, clock, missing) : captureFirst(rows, missing);
+  const wrongClock = !goodClock(clock);
+  const idInUse = arrived.some((r) => isForeign(r, clock.device, state?.own));
+  const confirm = state ? captured.confirm : missing ? null : hiddenByJoin(incoming, rows);
+  if (idInUse || confirm)
+    return {
+      state: state ?? { records: [], pending: [] }, changes: { put: {}, del: {}, missingMedia: [] }, confirm, idInUse,
+      conflicts: [], skipped: captured.skipped, clockWarning: wrongClock,
+    };
+
   const local = mergeSets(captured.records, add);
   const joined = mergeSets(local, incoming);
 
-  const conflicts: Conflict[] = [];
+  const conflicts: Conflict[] = [...captured.overwritten];
   const merged = new Map(joined);
   for (const list of [add.values(), arrived]) for (const r of list) lose(r);
   for (const k of new Set([...add.keys(), ...incoming.keys()])) {
@@ -92,10 +104,14 @@ export function syncDevice({ state, rows, remote = [], add = new Map(), missing,
     for (const s of stampsOf(r)) if (stampTime(s) > limit) return true;
     return r.table === "reviews" && Date.parse(String(valueOf(r, "reviewedAt"))) > limit;
   };
+  const changes = applyRecords(merged, rows);
+  if (missing === "restore" && captured.wiped && metaOf(rows, NO_READY) !== undefined) changes.del.meta = [...(changes.del.meta ?? []), NO_READY].sort();
+  const own = [...(state?.own ?? []), ...rangeOf(merged.values(), clock.device, state?.own)];
   return {
-    state: { records: [...merged.values()], pending: [...pending] },
-    changes: applyRecords(merged, rows),
+    state: { records: [...merged.values()], pending: [...pending], ...(own.length && { own }) },
+    changes,
     confirm: null,
+    idInUse: false,
     conflicts,
     skipped: captured.skipped,
     clockWarning: wrongClock || [...merged.values()].some(late),
@@ -142,6 +158,31 @@ function loseHidden(before: RecordSet, merged: Map<string, SyncRecord>, clock: C
   return conflicts;
 }
 
+/** A change under this device's id that this device did not make. */
+const isForeign = (r: SyncRecord, device: string, own?: [Stamp, Stamp][]) => rangeOf([r], device, own).length > 0;
+/** From the first to the last time of this device that is not in `own` yet. */
+function rangeOf(records: Iterable<SyncRecord>, device: string, own: [Stamp, Stamp][] = []): [Stamp, Stamp][] {
+  let range: [Stamp, Stamp] | undefined;
+  for (const r of records)
+    for (const s of stampsOf(r))
+      if (deviceOf(s) === device && !own.some(([a, b]) => s >= a && s <= b)) range = range ? [s < range[0] ? s : range[0], s > range[1] ? s : range[1]] : [s, s];
+  return range ? [range] : [];
+}
+
+/**
+ * The state of a phone that was copied or restored, for a new device id. Changes that wait to be sent
+ * get the new id too: under the old one, the others would take them for later work of the first phone.
+ */
+export function renameDevice(state: SyncState, from: string, to: string): SyncState {
+  const wait = new Set(state.pending);
+  const move = <T extends { at: Stamp }>(x: T): T => (deviceOf(x.at) === from ? { ...x, at: x.at.slice(0, -from.length) + to } : x);
+  const records = state.records.map((r) => (!wait.has(recordKey(r)) ? r : {
+    ...r, life: move(r.life), cells: Object.fromEntries(Object.entries(r.cells).map(([f, c]) => [f, move(c)])),
+  }));
+  const own = rangeOf(records, to);
+  return { records, pending: state.pending, ...(own.length && { own }) };
+}
+
 /** Records to send now. */
 export function pendingRecords(state: SyncState): SyncRecord[] {
   const all = toSet(state.records);
@@ -152,5 +193,7 @@ export function pendingRecords(state: SyncState): SyncRecord[] {
 export function acknowledge(state: SyncState, sent: Iterable<SyncRecord>): SyncState {
   const all = toSet(state.records);
   const done = new Set([...sent].filter((r) => same(all.get(recordKey(r)), r)).map(recordKey));
-  return { ...state, pending: state.pending.filter((k) => !done.has(k)) };
+  const pending = state.pending.filter((k) => !done.has(k));
+  const { own } = state;
+  return { ...state, pending, ...(own && !pending.length && { own: [[own[0][0], own.at(-1)![1]]] as [Stamp, Stamp][] }) };
 }

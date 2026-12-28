@@ -1,4 +1,4 @@
-import { BIRTH, canonical, isReady, joinMarks, knew, markOf, recordKey, ruleOf, same, type Cell, type Mark, type RecordSet, type RecordTable, type Rule, type SyncRecord } from "./record";
+import { BIRTH, canonical, isReady, joinMarks, knew, NOT_WRITTEN, markOf, recordKey, ruleOf, same, type Cell, type Mark, type RecordSet, type RecordTable, type Rule, type SyncRecord } from "./record";
 
 /**
  * Every join below picks the greater of two values in a fixed order. That is why the order of
@@ -64,6 +64,9 @@ export interface Conflict {
   reason: "changed" | "deleted";
 }
 
+/** Something the learner can read. Links, dates and the day the words were met are not. */
+export const isWritten = (r: SyncRecord, field: string) => !NOT_WRITTEN.includes(field) && !(r.table === "settings" && r.id === "wordsDay");
+
 /**
  * What `piece` had and `merged` does not, when whoever changed or deleted it had not seen it.
  *
@@ -81,9 +84,7 @@ export function findLosses(piece: SyncRecord, merged: SyncRecord): { record: Syn
   for (const [f, c] of Object.entries(piece.cells)) {
     const won = merged.cells[f] as Cell | undefined;
     const kept = merged.life.on ? (won?.v ?? null) : null;
-    if (ruleOf(piece.table, f) !== "last" || c.v === null || same(c.v, kept) || knew(won, c) || (!alive && knew(merged.life, c))) continue;
-    // Which day the words were met is not something the learner wrote.
-    if (piece.table === "settings" && piece.id === "wordsDay") continue;
+    if (ruleOf(piece.table, f) !== "last" || !isWritten(piece, f) || c.v === null || same(c.v, kept) || knew(won, c) || (!alive && knew(merged.life, c))) continue;
     // Two copies of a ready-made text differ when one device has older content. That is not the learner's.
     if (isReady(piece) && (c.at === BIRTH || (alive && won?.at === BIRTH))) continue;
     conflicts.push({ table: piece.table, id: piece.id, field: f, kept, dropped: c.v, reason: merged.life.on ? "changed" : "deleted" });

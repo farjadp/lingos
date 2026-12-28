@@ -20,13 +20,16 @@ export const RECORD_FORMAT = 1;
 export type Stamp = string;
 /** The year 2100. A later time is an error, and one such time would push every change after it there too. */
 export const MAX_TIME = Date.UTC(2100, 0);
+/** A clock in the last year is not used, so that later changes still have room before the limit. */
+const LAST_CLOCK = Date.UTC(2099, 0);
+export const goodClock = (c: Clock) => c.now.getTime() < LAST_CLOCK;
 const MAX_COUNT = 9999999;
 const stamp = (t: number, n: number, device: string): Stamp =>
   `${String(t).padStart(16, "0")}.${String(n).padStart(7, "0")}.${device}`;
 const STAMP = /^\d{16}\.\d{7}\.[A-Za-z0-9-]{0,64}$/;
 const STAMP_LENGTH = 25;
 export const stampTime = (s: Stamp) => Number(s.slice(0, 16));
-const deviceOf = (s: Stamp) => s.slice(STAMP_LENGTH);
+export const deviceOf = (s: Stamp) => s.slice(STAMP_LENGTH);
 
 /** For data from before the account. Its real change time is unknown, so any later change wins over it. */
 export const BIRTH = stamp(0, 0, "");
@@ -49,7 +52,7 @@ export function ticker(records: Iterable<SyncRecord>, clock: Clock): () => Stamp
   let t = stampTime(last);
   let n = Number(last.slice(17, 24));
   const now = clock.now.getTime();
-  if (now > t && now < MAX_TIME) [t, n] = [Math.floor(now), -1];
+  if (now > t && goodClock(clock)) [t, n] = [Math.floor(now), -1];
   return () => {
     if (++n > MAX_COUNT) [t, n] = [t + 1, 0];
     return stamp(t, n, clock.device);
@@ -274,13 +277,20 @@ export const RECORD_TABLES = Object.keys(SPECS) as RecordTable[];
 export const specOf = (t: RecordTable): Spec => SPECS[t];
 export const ruleOf = (t: RecordTable, field: string): Rule => specOf(t).fields[field]?.[1] ?? "last";
 
-/** The only rows of `meta` that travel. `lastExport` belongs to one device, and unknown rows stay where they are. */
+/** The only rows of `meta` that travel. Unknown rows stay where they are. */
 export const SETTINGS: Record<string, Clean> = {
   newPerDay: int(1, 1000),
   focus: text,
   wordsDay: short(40),
   customPartner: (v) => partnerSchema.safeParse(v).data,
 };
+
+/** Kept on the device and never sent: when it was last exported, and that everything was deleted here. */
+export const NO_READY = "noReadyContent";
+export const LOCAL_META = ["lastExport", NO_READY];
+
+/** Where a thing belongs and when it was made. The learner did not write these, so they are never told as a loss. */
+export const NOT_WRITTEN = ["createdAt", "deckId", "errorId", "sourceId", "attemptId", "situationId", "chatId", "partnerId"];
 
 export function cleanField(table: RecordTable, id: string, field: string, v: unknown): unknown {
   if (table === "settings") return field === "value" && Object.hasOwn(SETTINGS, id) ? SETTINGS[id](v) : undefined;
@@ -338,8 +348,9 @@ export class RecordError extends Error {
 const goodStamp = (s: unknown): s is Stamp => typeof s === "string" && STAMP.test(s) && stampTime(s) < MAX_TIME && (!isBirth(s) || stampTime(s) === 0);
 const goodPast = (v: unknown) =>
   v === undefined || (Array.isArray(v) && v.length > 0 && v.length <= MAX_LIST
-    && v.every((m) => typeof m === "string" && (isPrint(m) ? /^0:[0-9a-f]{16}$/.test(m) : goodStamp(m) && !isBirth(m)))
+    && [...v].every((m) => typeof m === "string" && (isPrint(m) ? /^0:[0-9a-f]{16}$/.test(m) : goodStamp(m) && !isBirth(m)))
     && same(joinMarks(v), v));
+const fits = (clean: unknown, v: unknown) => clean !== undefined && same(clean, v);
 /** Checked before anything walks through the value, because a very deep one stops the program. */
 const flat = (v: unknown, depth = 6): boolean => !v || typeof v !== "object" || (depth > 0 && Object.values(v).every((x) => flat(x, depth - 1)));
 
@@ -358,7 +369,7 @@ export function parseRecord(input: unknown): SyncRecord {
   for (const [f, c] of Object.entries(r.cells)) {
     if (!c || !goodStamp(c.at) || !goodPast(c.past) || c.v === undefined || !flat(c.v)) throw bad();
     const known = table === "settings" ? f === "value" && Object.hasOwn(SETTINGS, id) : Object.hasOwn(specOf(table).fields, f);
-    if (!known || (c.v !== null && !same(cleanField(table, id, f, c.v) ?? null, c.v))) throw bad();
+    if (!known || (c.v !== null && !fits(cleanField(table, id, f, c.v), c.v))) throw bad();
     cells[f] = { v: c.v, at: c.at, ...(c.past && { past: c.past }) };
   }
   const values = Object.fromEntries(Object.entries(cells).map(([f, c]) => [f, c.v]));

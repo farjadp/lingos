@@ -143,10 +143,10 @@ export function applyRecords(records: RecordSet, rows: DeviceRows): RowChanges {
         continue;
       }
       // Ready-made things come from the content download. They are added here only when the learner
-      // used them and the download no longer has them.
+      // used or changed them and the download no longer has them.
       if (t === "decks") continue;
       if (!v.visible(r)) target[t].delete(r.id);
-      else if (t === "cards" && valueOf(r, "edited") === true && (old || events.has(r.id))) target[t].set(r.id, over(old, r));
+      else if (t === "cards" && valueOf(r, "edited") === true) target[t].set(r.id, over(old, r));
       else if (old) continue;
       else if (t === "cards" ? events.has(r.id) : t === "situations" ? answered.has(r.id)
         : !local.situations.has(valueOf(r, "situationId") as string) && target.situations.has(valueOf(r, "situationId") as string))
