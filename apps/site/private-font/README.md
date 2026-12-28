@@ -23,8 +23,8 @@ A build with `SITE_URL`, `SITE_LISTED` or `LINGOS_WEB_APP_URL` stops when these 
 
 `src/font/private.test.ts` runs with `npm test`. It looks at what Git has, what is staged and new files, for the likely accidents:
 
-- a font file, also under another name, or a zip or gzip file with a font in it
-- a licence code written next to `KALAMEH_LICENCE` or after the word "licence", and the code in `apps/site/.env.local`, anywhere
+- a font file, also under another name, and a zip or gzip file with a font in it that still has a font's name
+- a licence code written next to `KALAMEH_LICENCE`, or in brackets after the word "licence", and the code in `apps/site/.env.local`, anywhere
 - on a computer with `FontLicense.txt`, a line of its text
 
 It does not find a font in another kind of archive, in a picture or as text, and it does not read older commits. Look at `git status` before you commit.
