@@ -80,6 +80,7 @@ try {
   await box("عبارتی که می‌خواهی یادت بماند (اختیاری)").fill("one more week");
   await box("خطایی که تکرار می‌کنی (اختیاری)").fill("ترتیب عدد");
   await shot("rewrite");
+  await settle();
   await btn("ثبت و پایان").click();
   await see("ثبت شد");
   await btn("دیدن تاریخچه").click();
@@ -107,6 +108,7 @@ try {
   await go("/review");
   await btn("پاسخ را نشان بده").waitFor();
   await shot("review");
+  await settle();
   await btn("پاسخ را نشان بده").dblclick();
   await p.getByRole("button", { name: /خوب/ }).waitFor();
   ok("a double tap on show does not grade the card", !(await db()).reviews?.length);
