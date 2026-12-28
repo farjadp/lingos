@@ -12,7 +12,7 @@ const QUIET: MicState = { state: "", error: "" };
 const SPEECH = { ...RecordingPresets.HIGH_QUALITY, numberOfChannels: 1, bitRate: 64000 };
 
 /** Lives only while recording, so a page with ten fields does not open ten recorders. */
-function Recorder({ stopping, onDone, onFail }: { stopping: boolean; onDone: (uri: string) => void; onFail: (m: string) => void }) {
+export function Recorder({ stopping, onDone, onFail }: { stopping: boolean; onDone: (uri: string) => void; onFail: (m: string) => void }) {
   const r = useAudioRecorder(SPEECH);
   const ready = useRef<Promise<boolean> | null>(null);
   const ended = useRef(false);

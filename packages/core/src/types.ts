@@ -27,7 +27,7 @@ export interface Card {
   back: string;
   example?: string;
   fa?: string;
-  /** Pictures on the card. The picture itself is a row in `media`. */
+  /** Pictures and sounds on the card. The file itself is a row in `media`. */
   media?: CardMedia[];
   tags?: string[];
   /** The learner changed a ready-made card, so a sync leaves its text alone. */
@@ -43,11 +43,13 @@ export interface Card {
 export interface CardMedia {
   id: string;
   side: "front" | "back";
+  /** Missing on a picture. */
+  kind?: "audio";
 }
 
 export interface Media {
   id: string;
-  /** A small JPEG as a data URL. */
+  /** A small JPEG or a short sound, as a data URL. */
   data: string;
 }
 

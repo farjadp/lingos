@@ -1,4 +1,5 @@
 import type { PartnerContent } from "@lingos/core";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as Picker from "expo-image-picker";
@@ -78,22 +79,77 @@ function remove(uri: string) {
   }
 }
 
+const readBlob = (b: Blob) => new Promise<string>((done, fail) => {
+  const r = new FileReader();
+  r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
+  r.onerror = fail;
+  r.readAsDataURL(b);
+});
 /** The recording as a data URL. The file on the phone is removed at once. */
 export async function readRecording(uri: string): Promise<string> {
   if (web) {
     const b = await (await fetch(uri)).blob();
     URL.revokeObjectURL(uri);
-    return new Promise((done, fail) => {
-      const r = new FileReader();
-      r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
-      r.onerror = fail;
-      r.readAsDataURL(b);
-    });
+    return readBlob(b);
   }
   const f = new File(uri);
   const data = await f.base64();
   remove(uri);
   return `data:audio/m4a;base64,${data}`;
+}
+
+/** A sound this long is still small enough for the backup file. */
+const MAX_SOUND = 4_000_000;
+/** Phones name the same kind of sound in several ways. Browsers know this one. */
+export const soundData = (data: string) => data.replace(/^data:audio\/(x-)?m4a/, "data:audio/mp4");
+export async function pickSound(): Promise<string | null> {
+  const r = await Documents.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true });
+  if (r.canceled) return null;
+  const a = r.assets[0];
+  if ((a.size ?? 0) > MAX_SOUND) {
+    remove(a.uri);
+    throw new Error("این فایل صدا بزرگ است. حداکثر ۴ مگابایت انتخاب کن.");
+  }
+  if (web) return a.file ? readBlob(a.file) : null;
+  try {
+    const data = await new File(a.uri).base64();
+    const ext = a.name.split(".").pop()?.toLowerCase() ?? "";
+    return soundData(`data:${a.mimeType?.startsWith("audio/") ? a.mimeType : `audio/${ext === "mp3" ? "mpeg" : ext || "mp4"}`};base64,${data}`);
+  } finally {
+    remove(a.uri);
+  }
+}
+/** Plays a data URL. The phone's player needs a file, so there is one while it plays. Returns a way to stop. */
+export async function playSound(data: string, onEnd: (ok: boolean) => void): Promise<() => void> {
+  let file: File | undefined;
+  let ended = false;
+  let player: ReturnType<typeof createAudioPlayer> | undefined;
+  const end = (ok: boolean) => {
+    if (ended) return;
+    ended = true;
+    player?.remove();
+    if (file) remove(file.uri);
+    onEnd(ok);
+  };
+  try {
+    Speech.stop();
+    if (!web) {
+      const [, type, body] = /^data:audio\/([^;,]+)[^,]*,(.*)$/s.exec(data)!;
+      file = new File(Paths.cache, `sound-${Date.now()}.${({ mp4: "m4a", mpeg: "mp3", "x-wav": "wav" } as Record<string, string>)[type] ?? type}`);
+      file.create({ overwrite: true });
+      file.write(body, { encoding: "base64" });
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    }
+    player = createAudioPlayer(file?.uri ?? data);
+    player.addListener("playbackStatusUpdate", (s) => {
+      if (s.didJustFinish) end(true);
+      else if (s.error) end(false);
+    });
+    player.play();
+  } catch {
+    end(false);
+  }
+  return () => end(true);
 }
 
 export async function shareFile(name: string, text: string) {

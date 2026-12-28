@@ -1,14 +1,14 @@
-import { fa, isLatin, markedRuns, plainText, richRuns, ROWS, type Mark, type VoiceLang } from "@lingos/core";
+import { fa, isLatin, markColor, markHighlight, plainText, richLines, richRuns, ROWS, type Mark, type Run, type VoiceLang } from "@lingos/core";
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
-  type ScrollViewInstance, type StyleProp, type TextInputInstance, type TextInputProps, type TextStyle, type ViewStyle,
+  type ScrollViewInstance, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { Check as CheckIcon, ChevronDown, Volume2, type LucideIcon } from "./icons";
-import { speak } from "./lib/device";
+import { Check as CheckIcon, ChevronDown, Square, Volume2, type LucideIcon } from "./icons";
+import { playSound, speak } from "./lib/device";
 import { Mic, QUIET, type MicState } from "./mic";
 import { Rise } from "./motion";
 
@@ -52,16 +52,32 @@ export const Any = (p: TProps & { children: string }) => (isLatin(p.children) ? 
 
 const markStyle = (marks: Mark[], latin: boolean): StyleProp<TextStyle> => [
   marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, marks.includes("i") && { fontStyle: "italic" },
-  marks.includes("u") && { textDecorationLine: "underline" }, marks.includes("h") && { backgroundColor: "#FFE58A", color: C.ink },
+  marks.includes("u") && { textDecorationLine: "underline" }, !!markHighlight(marks) && { backgroundColor: markHighlight(marks), color: C.ink },
+  !!markColor(marks) && { color: markColor(marks) },
 ];
-/** Card text with its bold, italic, underlined and highlighted parts. */
+/** Card text with its formatting and lists. */
 export function Rich({ children, ...p }: TProps & { children: string }) {
   const latin = isLatin(plainText(children));
   const Base = latin ? En : T;
+  const size = StyleSheet.flatten(p.style)?.fontSize ?? (p.small ? 15 : 17);
+  const line = (runs: Run[]) => runs.map((r, i) => {
+    const shift = r.marks.includes("sup") ? -size * 0.35 : r.marks.includes("sub") ? size * 0.2 : 0;
+    const small = { fontSize: size * 0.7, lineHeight: size };
+    // Phones have no raised text, so it is a small box of its own inside the line.
+    return shift ? <View key={i} style={{ transform: [{ translateY: shift }] }}><Base {...p} style={[small, markStyle(r.marks, latin)]}>{r.text}</Base></View>
+      : <RNText key={i} style={markStyle(r.marks, latin)}>{r.text}</RNText>;
+  });
+  const lines = richLines(children);
+  if (!lines.some((l) => l.item !== undefined)) return <Base {...p}>{line(richRuns(children))}</Base>;
   return (
-    <Base {...p}>{richRuns(children).map((r, i) => (
-      <RNText key={i} style={markStyle(r.marks, latin)}>{r.text}</RNText>
-    ))}</Base>
+    <View style={{ alignSelf: p.center ? "center" : "stretch", maxWidth: "100%" }}>
+      {lines.map((l, i) => l.item === undefined ? <Base key={i} {...p}>{line(l.runs)}</Base> : (
+        <View key={i} style={{ flexDirection: "row", gap: 8, direction: latin ? "ltr" : "rtl" }}>
+          <Base {...p} center={false}>{l.item === "•" ? "•" : `${latin ? l.item : fa(l.item)}.`}</Base>
+          <View style={{ flexShrink: 1 }}><Base {...p} center={false}>{line(l.runs)}</Base></View>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -209,22 +225,44 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
   );
 }
 
-/** A side of a card. Bold looks bold while it is typed; the signs around it are pale. */
-export function RichField({ label, value, en, side, tall, ref, ...p }: Omit<TextInputProps, "value"> & { label: string; value: string; en?: boolean; side?: ReactNode; tall?: boolean; ref?: Ref<TextInputInstance> }) {
-  const [focus, setFocus] = useState(false);
-  const latin = en ?? (value !== "" && isLatin(plainText(value)));
+/** The frame of a field with its name and small buttons on top. */
+export function Boxed({ label, side, focus, children }: { label: string; side?: ReactNode; focus: boolean; children: ReactNode }) {
   return (
-    <View style={[s.richField, focus && { backgroundColor: C.white, borderColor: C.ink }]}>
+    <View style={[s.richField, focus && { borderColor: C.ink }]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 36 }}>
         <T muted style={[s.label, { flex: 1, marginBottom: 0 }]}>{label}</T>
         {side}
       </View>
-      {/* The browser build shows plain text here: its field cannot hold styled parts. */}
-      <TextInput ref={ref} accessibilityLabel={label} multiline scrollEnabled={false} {...(latin ? { autoCorrect: false } : {})} {...p} {...(web ? { value } : {})}
+      {children}
+    </View>
+  );
+}
+/** The same frame around plain text. */
+export function BoxField({ label, en, side, ...p }: TextInputProps & { label: string; en?: boolean; side?: ReactNode }) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <Boxed label={label} side={side} focus={focus}>
+      <TextInput accessibilityLabel={label} multiline scrollEnabled={false} placeholderTextColor="#77736B" {...(en ? { autoCorrect: false } : {})} {...p}
         onFocus={(e) => { setFocus(true); p.onFocus?.(e); }} onBlur={(e) => { setFocus(false); p.onBlur?.(e); }}
-        style={[latin ? [EN, s.en] : [FA, FIELD_FA, s.text], { color: C.ink, padding: 0, minHeight: tall ? 64 : 36, textAlignVertical: "top" }]}>
-        {web ? undefined : markedRuns(value).map((r, i) => <RNText key={i} style={r.sign ? { color: "#B9B5AC" } : markStyle(r.marks, latin)}>{r.text}</RNText>)}
-      </TextInput>
+        style={[en ? [EN, s.en] : [FA, FIELD_FA, s.text], { color: C.ink, padding: 0, minHeight: 36, textAlignVertical: "top" }]} />
+    </Boxed>
+  );
+}
+/** Plays the sound of a card. */
+export function SoundBtn({ data }: { data: string }) {
+  const [on, setOn] = useState(false);
+  const [fail, setFail] = useState(false);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  return (
+    <View>
+      <Btn kind="ghost" Icon={on ? Square : Volume2} onPress={async () => {
+        if (on) return stop.current?.();
+        setOn(true);
+        setFail(false);
+        stop.current = await playSound(data, (ok) => { stop.current = null; setOn(false); setFail(!ok); });
+      }}>{on ? "توقف صدا" : "پخش صدا"}</Btn>
+      {fail && <Problem>این صدا روی این گوشی پخش نشد.</Problem>}
     </View>
   );
 }

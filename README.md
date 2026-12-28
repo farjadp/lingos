@@ -83,7 +83,7 @@ Answers, cards and chats stay in your browser or phone. There is no automatic sy
 
 ## Card editor
 
-Decks, then "کارت تازه". Three types: basic, both directions, and blanks (`We need to {{iron out}} the details.`). Text can be bold, italic, underlined or highlighted, and a card can have pictures and tags. On the web you can pin a field for the next card and save with Ctrl or ⌘ + Enter. Cards can be changed later without losing their review history. Pictures are made smaller, stay on the device and go into the backup file.
+Decks, then "کارت تازه". Three types: basic, both directions, and blanks (`We need to {{iron out}} the details.`). Text can be bold, italic, underlined, coloured, highlighted, raised or lowered, with bulleted and numbered lists. A card can have pictures, sound files, your own recordings and tags. On the web you can pin a field for the next card and save with Ctrl or ⌘ + Enter. Cards can be changed later without losing their review history. Pictures are made smaller. Pictures and sounds stay on the device and go into the backup file.
 
 ## Add words
 

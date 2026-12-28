@@ -36,7 +36,9 @@ Personal English practice for a Persian speaker, built around real work moments.
 - Icons come from Lucide only. Charts use one green ramp (`#7DB894`, `#46895F`, `#1D5B34`), each with its numbers in text.
 - Movement is short and is off when the device asks for less motion.
 - Every field for words has a microphone, except spelling practice, addresses and keys. The learner sees the text before anything is sent.
-- Card text is plain text with marks (`**b**`, `~~i~~`, `__u__`, `==h==`, read by `packages/core/src/cardtext.ts`). Show it with `Rich`, search and speak it with `plainText`, never as HTML.
+- Card text is plain text with marks (`**b**`, `~~i~~`, `__u__`, `==h==`, and `%x%` signs for colours, superscript and subscript), and lists are lines that start with `• ` or `1. `. `packages/core/src/cardtext.ts` reads it. Show it with `Rich`, search it with `plainText`, speak it with `spoken`, never store HTML.
+- Web and mobile use one editor, `packages/core/src/richbox.ts`. On the phone it runs in a web view (`apps/mobile/src/richdom.tsx`). The learner never sees the marks.
+- Pictures and sounds of a card are rows in `media`. A sound has `kind: "audio"`. A change to stored data raises the backup version, and older backups must still open.
 - Study screens are light, conversation screens are dark.
 
 ## Plan

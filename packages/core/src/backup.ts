@@ -1,8 +1,8 @@
 import { TABLES, type TableName } from "./types";
 
 export const BACKUP_FORMAT = "lingos-backup";
-/** 1: first web version. 2: adds chats and messages. 3: adds pictures on cards. */
-export const BACKUP_VERSION = 3;
+/** 1: first web version. 2: adds chats and messages. 3: adds pictures on cards. 4: adds sounds on cards. */
+export const BACKUP_VERSION = 4;
 
 export type Dump = {
   format: string;

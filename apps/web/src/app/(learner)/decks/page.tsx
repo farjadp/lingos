@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
 import { ensureDeck, removeCard, removeDeck } from "@/lib/cards";
-import { cardLabel, cardSearch, cardTags, dateLabel, fa, matches, plainText, ROWS, type Card } from "@lingos/core";
+import { cardLabel, cardSearch, cardTags, dateLabel, fa, matches, mediaLabel, plainText, ROWS, type Card } from "@lingos/core";
 import { Plus } from "lucide-react";
 import { Rich } from "@/components/CardText";
 import { Chips, Fold, More, Search } from "@/components/List";
@@ -26,7 +26,7 @@ function Cards({ cards }: { cards: Card[] }) {
               <Link className="btn quiet" aria-label={`ویرایش کارت ${plainText(c.back)}`} href={`/decks/card?id=${c.id}`}>ویرایش</Link>
               <button className="btn quiet danger" aria-label={`حذف کارت ${plainText(c.back)}`} onClick={() => askRemoveCard(c.id)}>حذف</button>
             </div>
-            <Rich>{c.back}</Rich>
+            <Rich>{c.back || mediaLabel(c.media, "back")}</Rich>
             <span className="muted small">{c.fsrs.state === 0 ? "هنوز مرور نشده" : `مرور بعدی: ${dateLabel(c.due)}`}{c.tags?.length ? ` · ${c.tags.map((t) => `#${t}`).join(" ")}` : ""}</span>
           </li>
         ))}

@@ -1,4 +1,4 @@
-import { cardQueue, dateLabel, fa, isLatin, plainText, previewIntervals, SITTING, untilLabel, type Card as CardRow, type CardMedia, type Grade } from "@lingos/core";
+import { cardQueue, dateLabel, fa, isLatin, plainText, previewIntervals, SITTING, spoken, untilLabel, type Card as CardRow, type CardMedia, type Grade } from "@lingos/core";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
 import { Image, Pressable, View } from "react-native";
@@ -6,11 +6,11 @@ import { useJob, useStore } from "@/lib/app";
 import { getPerDay, recordReview } from "@/lib/data";
 import { Deal, exitTime, Flip, type Way } from "@/motion";
 import NextStep from "@/lib/today";
-import { Btn, C, Card, En, H1, Problem, Rich, Row, Screen, Speak, T, useSettled } from "@/ui";
+import { Btn, C, Card, En, H1, Problem, Rich, Row, Screen, SoundBtn, Speak, T, useSettled } from "@/ui";
 
 const FACE = { minHeight: 280, justifyContent: "center", paddingVertical: 32, gap: 8 } as const;
 
-/** One side of a card: its pictures, its text and, for English, a button to hear it. */
+/** One side of a card: its pictures and sounds, its text and, for English, a button to hear it. */
 function Side({ card, side, small }: { card: CardRow; side: CardMedia["side"]; small?: boolean }) {
   const s = useStore();
   const text = plainText(card[side]);
@@ -18,10 +18,11 @@ function Side({ card, side, small }: { card: CardRow; side: CardMedia["side"]; s
     <>
       {(card.media ?? []).filter((m) => m.side === side).map((m) => {
         const row = s.get("media", m.id);
+        if (row && m.kind === "audio") return <Row key={m.id} style={{ justifyContent: "center" }}><SoundBtn data={row.data} /></Row>;
         return row && <Image key={m.id} source={{ uri: row.data }} accessibilityLabel="تصویر کارت" resizeMode="contain" style={{ width: "100%", height: small ? 80 : 200, borderRadius: 12 }} />;
       })}
       {text !== "" && <Rich center bold={!small} muted={small} style={small ? undefined : { fontSize: 24, lineHeight: 40 }}>{card[side]}</Rich>}
-      {!small && /[a-z]/i.test(text) && isLatin(text) && <Row style={{ justifyContent: "center" }}><Speak text={text.replaceAll("[…]", ", ")} /></Row>}
+      {!small && /[a-z]/i.test(text) && isLatin(text) && <Row style={{ justifyContent: "center" }}><Speak text={spoken(card[side])} /></Row>}
     </>
   );
 }

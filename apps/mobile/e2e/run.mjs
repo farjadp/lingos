@@ -47,6 +47,27 @@ try {
     return Object.fromEntries(Object.entries(d).map(([t, rows]) => [t, Object.values(rows).map((r) => JSON.parse(r))]));
   });
 
+  // One short tone, so the sound tests need no file in the repository.
+  const wav = () => {
+    const b = Buffer.alloc(44 + 8000);
+    b.write("RIFF"); b.writeUInt32LE(36 + 8000, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(8000, 40);
+    for (let i = 0; i < 8000; i++) b[44 + i] = 128 + Math.round(60 * Math.sin(i / 3));
+    return b;
+  };
+  /** Select a part of a rich field, as a finger does. */
+  const chooseIn = async (label, part) => {
+    await box(label).evaluate((el, part) => {
+      el.focus();
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const i = n.data.indexOf(part);
+        if (i >= 0) return getSelection().setBaseAndExtent(n, i, n, i + part.length);
+      }
+      throw new Error(`no ${part}`);
+    }, part);
+    await p.waitForTimeout(100);
+  };
   /** Longer than the short time in which a new button ignores taps. */
   const settle = () => p.waitForTimeout(450);
 
@@ -233,10 +254,9 @@ try {
   await go("/add-word");
   await box("واژه یا عبارت انگلیسی").fill("workaround");
   await box("معنی فارسی، با ویرگول جدا کن").fill("راه‌حل موقت");
-  await box("معنی فارسی، با ویرگول جدا کن").evaluate((el) => { el.focus(); el.setSelectionRange(2, 2); });
-  await p.keyboard.press("Shift");
-  await p.waitForTimeout(100);
+  await chooseIn("معنی فارسی، با ویرگول جدا کن", "راه‌حل");
   await btn("هایلایت").click();
+  await btn("زرد").click();
   await box("برچسب‌ها (اختیاری)").fill("کار");
   await shot("add-word");
   await btn("افزودن واژه").click();
@@ -329,13 +349,12 @@ try {
   await btn("کارت تازه در گزارش").click();
   const chosen = async (label, text, part) => {
     await box(label).fill(text);
-    await box(label).evaluate((el, [i, n]) => { el.focus(); el.setSelectionRange(i, i + n); }, [text.indexOf(part), part.length]);
-    await p.keyboard.press("Shift");
-    await p.waitForTimeout(100);
+    await chooseIn(label, part);
   };
   await box("روی کارت").fill("سلام");
   await chosen("پشت کارت", "Hello there", "Hello");
   await btn("پررنگ").click();
+  await btn("تصویر، صدا و بیشتر").click();
   const picture = p.waitForEvent("filechooser");
   await btn("افزودن تصویر").click();
   await (await picture).setFiles(path.join(import.meta.dirname, "../assets/icon.png"));
@@ -356,17 +375,83 @@ try {
   await btn("افزودن کارت").click();
   await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).front.includes("[…]")));
   await go(`/card?id=${hello.id}`);
-  await box("پشت کارت").fill("Hello");
+  await box("پشت کارت").fill("Hey");
   await btn("ذخیرهٔ تغییر").click();
-  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === "Hello"));
+  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === "**Hey**"));
   await go("/decks");
   d = await db();
-  ok("card goes to the new deck", d.cards.find((c) => c.back === "Hello").deckId === d.decks.find((x) => x.name === "گزارش").id);
+  ok("card goes to the new deck", d.cards.find((c) => c.back === "**Hey**").deckId === d.decks.find((x) => x.name === "گزارش").id);
   await shot("decks");
   await btn("گزارش").click();
   await btn("حذف دسته").click();
   await p.waitForFunction((n) => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).decks).length === n - 1, d.decks.length);
   ok("deleting a deck removes its cards and pictures", (await db()).cards.length < d.cards.length && !(await db()).media?.length);
+
+  // The full editor: colours, lists, raised text, a sound file and a recording.
+  await go("/card");
+  await chosen("روی کارت", "قید زمان", "زمان");
+  await btn("رنگ متن").click();
+  await btn("قرمز").click();
+  await box("پشت کارت").click();
+  await p.keyboard.type("Say:");
+  await p.keyboard.press("Enter");
+  await btn("فهرست نقطه‌ای").click();
+  await p.keyboard.type("by Friday");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("on the 2nd");
+  await chooseIn("پشت کارت", "Friday");
+  await btn("هایلایت").click();
+  await shot("card-colours");
+  await btn("سبز").click();
+  await chooseIn("پشت کارت", "nd");
+  await btn("تصویر، صدا و بیشتر").click();
+  await btn("بالانویس").click();
+  const audio = p.waitForEvent("filechooser");
+  await btn("افزودن فایل صدا").click();
+  await (await audio).setFiles({ name: "a.wav", mimeType: "audio/wav", buffer: wav() });
+  await btn("پخش صدا").waitFor();
+  const sent = ai.voice.length;
+  await btn("ضبط صدا برای کارت").click();
+  await btn("پایان ضبط").waitFor();
+  await p.waitForTimeout(900);
+  await btn("پایان ضبط").click();
+  await p.waitForFunction(() => [...document.querySelectorAll("[role=button]")].filter((x) => x.textContent === "پخش صدا").length === 2);
+  await shot("card-full");
+  const fits = await box("پشت کارت").evaluate((el) => el.getBoundingClientRect().bottom <= el.parentElement.parentElement.getBoundingClientRect().bottom);
+  ok("the field grows with its text", fits);
+  ok("the phone field shows formatting, never the signs", !(await box("پشت کارت").innerText()).includes("%") && (await box("پشت کارت").locator("li").count()) === 2);
+  await btn("افزودن کارت").click();
+  await see("کارت اضافه شد");
+  d = await db();
+  const full = d.cards.find((c) => c.back.startsWith("Say:"));
+  ok("colour, list, raised text and highlight are saved", full?.front === "قید %r%زمان%r%" && full.back === "Say:\n• by %G%Friday%G%\n• on the 2%^%nd%^%");
+  ok("a sound file and a recording stay on the phone", full.media.length === 2 && full.media.every((m) => m.kind === "audio" && m.side === "back") && d.media.length === 2 && d.media.every((m) => m.data.startsWith("data:audio/")) && ai.voice.length === sent);
+  ok("the fields are empty for the next card", (await box("پشت کارت").innerText()).trim() === "" && (await box("روی کارت").innerText()).trim() === "");
+  await go(`/card?id=${full.id}`);
+  await box("پشت کارت").locator("li").first().waitFor();
+  await btn("ذخیرهٔ تغییر").click();
+  await p.waitForFunction(() => !location.search);
+  const kept = (await db()).cards.find((c) => c.id === full.id);
+  ok("opening and saving changes nothing", kept.front === full.front && kept.back === full.back && kept.due === full.due && JSON.stringify(kept.fsrs) === JSON.stringify(full.fsrs) && JSON.stringify(kept.media) === JSON.stringify(full.media));
+  // For a moment this is the only card, so the review opens on it.
+  await p.evaluate((id) => {
+    const all = JSON.parse(localStorage.getItem("lingos-mobile"));
+    for (const k of Object.keys(all.cards)) if (k !== id) delete all.cards[k];
+    window.name = localStorage.getItem("lingos-mobile");
+    localStorage.setItem("lingos-mobile", JSON.stringify(all));
+  }, full.id);
+  await go("/review");
+  await btn("پاسخ را نشان بده").waitFor();
+  await settle();
+  await btn("پاسخ را نشان بده").click();
+  await btn("پخش صدا").waitFor();
+  await settle();
+  await shot("review-full");
+  await btn("پخش صدا").click();
+  await btn("توقف صدا").waitFor();
+  await btn("توقف صدا").waitFor({ state: "detached" });
+  ok("the sound plays in review to its end", await gone("این صدا روی این گوشی پخش نشد."));
+  await p.evaluate(() => localStorage.setItem("lingos-mobile", window.name));
   await go("/errors");
   await btn("ترتیب عدد").click();
   await btn("ویرایش").click();

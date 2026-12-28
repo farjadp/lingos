@@ -434,6 +434,7 @@ try {
   await p.keyboard.type("محترمانه");
   await chooseText("front", "مهلت");
   await tool("هایلایت");
+  await tool("زرد");
   await p.click("#back");
   await p.keyboard.type("Could we push it back a week?");
   await chooseText("back", "push it back");
@@ -496,6 +497,64 @@ try {
   }
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
   ok("the picture goes with its last card", (await count("media")) === 0);
+
+  // Colours, lists, raised text and sound. An older card opens and saves without a change.
+  // One short tone, so the sound tests need no file in the repository.
+  const wav = () => {
+    const b = Buffer.alloc(44 + 8000);
+    b.write("RIFF"); b.writeUInt32LE(36 + 8000, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(8000, 40);
+    for (let i = 0; i < 8000; i++) b[44 + i] = 128 + Math.round(60 * Math.sin(i / 3));
+    return b;
+  };
+  await p.goto(`${B}/decks/card`);
+  await p.selectOption("#kind", "basic");
+  await p.fill("#tags", "");
+  await p.click("#front");
+  await p.keyboard.type("قید زمان");
+  await chooseText("front", "زمان");
+  await tool("رنگ متن");
+  await tool("قرمز");
+  await p.click("#back");
+  await p.keyboard.type("Say:");
+  await p.keyboard.press("Enter");
+  await tool("فهرست نقطه‌ای");
+  await p.keyboard.type("by Friday");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("on the 2nd");
+  await chooseText("back", "nd");
+  await tool("بالانویس");
+  await chooseText("back", "Friday");
+  await tool("هایلایت");
+  await tool("سبز");
+  await p.setInputFiles('input[aria-label="صدای کارت"]', { name: "a.wav", mimeType: "audio/wav", buffer: wav() });
+  await p.waitForSelector(".thumbs audio");
+  const heardBefore = ai.voice.length;
+  await tool("ضبط صدا برای کارت");
+  await p.waitForTimeout(700);
+  await shot(p, "web-card-full");
+  await tool("پایان ضبط صدای کارت");
+  await p.waitForFunction(() => document.querySelectorAll(".thumbs audio").length === 2);
+  await p.click("button:has-text('افزودن کارت')");
+  await p.waitForSelector("text=کارت اضافه شد");
+  const full = (await rows("cards")).find((c) => c.back.startsWith("Say:"));
+  const sounds = await rows("media");
+  ok("colour, list, raised text and highlight are saved", full?.front === "قید %r%زمان%r%" && full.back === "Say:\n• by %G%Friday%G%\n• on the 2%^%nd%^%");
+  ok("a sound file and a recording stay on the device", full.media.length === 2 && full.media.every((m) => m.kind === "audio" && m.side === "back") && sounds.length === 2 && sounds.every((m) => m.data.startsWith("data:audio/")) && ai.voice.length === heardBefore);
+  await p.goto(`${B}/decks/card?id=${full.id}`);
+  await p.waitForSelector("#back li");
+  ok("the editor shows formatting, never the signs", !(await p.innerText("#back")).includes("%") && !(await p.innerText("#front")).includes("%"));
+  await p.click("text=ذخیرهٔ تغییر");
+  await p.waitForFunction(() => !location.search);
+  ok("opening and saving changes nothing", JSON.stringify((await rows("cards")).find((c) => c.id === full.id)) === JSON.stringify({ ...full, edited: true }) || JSON.stringify((await rows("cards")).find((c) => c.id === full.id)) === JSON.stringify(full));
+  await p.goto(`${B}/decks`);
+  await p.fill("#q", "by Friday");
+  await p.waitForSelector(".list .item");
+  ok("search reads the words, and the list shows as a list", (await p.locator(".list .item").count()) === 2 && (await p.locator(".list .m-hg").innerText()) === "Friday");
+  await p.locator(".list > li", { has: p.locator(".item") }).locator(".danger").click();
+  await p.waitForFunction(() => !document.querySelector(".list .item"));
+  for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
+  ok("sounds go with their card", (await count("media")) === 0);
 
   // A moment from work, saved with one sentence.
   await p.goto(`${B}/capture`);
@@ -573,7 +632,7 @@ try {
   await bk.saveAs(back);
   const text = readFileSync(back, "utf8");
   const d = JSON.parse(text);
-  ok("backup has chats and no access key", d.version === 3 && d.data.messages.length === 3 && !text.includes(KEY));
+  ok("backup has chats and no access key", d.version === 4 && d.data.messages.length === 3 && !text.includes(KEY));
   await p.click("text=پاک کردن دادهٔ این مرورگر");
   await p.waitForSelector("text=همه چیز از این مرورگر پاک شد");
   await p.reload();

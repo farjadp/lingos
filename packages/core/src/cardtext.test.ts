@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  cardTags, DEFAULT_CONTENT, draftCards, makeDump, markedRuns, parseBackup, parseTags, planSync, plainText, richRuns, runsToText, unusedMedia, wordAt, wrapText, type Card,
+  cardTags, DEFAULT_CONTENT, draftCards, makeDump, parseBackup, parseTags, planSync, plainText, richLines, richRuns, runsToText, spoken, unusedMedia, type Card,
 } from "./index";
 
 describe("card text", () => {
@@ -15,22 +15,25 @@ describe("card text", () => {
     const t = runsToText([{ text: "push ", marks: ["b"] }, { text: "it", marks: [] }]);
     expect(t).toBe("**push** it");
   });
-  it("keeps every letter for a field that is being typed in", () => {
-    for (const t of ["a **b ==c** d==", "**open", "2 ** 3", "a\nb"]) expect(markedRuns(t).map((r) => r.text).join("")).toBe(t);
+  it("has colours, superscript and subscript", () => {
+    const t = "%r%red **and bold**%r% x%^%2%^% H%_%2%_%O %G%y%G%";
+    expect(runsToText(richRuns(t))).toBe(t);
+    expect(plainText(t)).toBe("red and bold x2 H2O y");
+    for (const old of ["50% off, 20% more", "%r", "%r%", "100%_%", "a %b% c"]) expect(plainText(old)).toBe(old);
   });
-  it("finds the word under the cursor", () => {
-    const at = (t: string, i: number) => t.slice(...wordAt(t, i));
-    expect([at("push it back", 6), at("push it back", 12), at("راه‌حل موقت", 2), at("**push**", 4), at("a  b", 2), at("a **b**", 7)]).toEqual(["it", "back", "راه‌حل", "push", "", "b"]);
-  });
-  it("wraps a selection and takes the mark away again", () => {
-    const on = wrapText("push it back now", 0, 13, ["**", "**"]);
-    expect(on).toEqual({ text: "**push it back** now", start: 2, end: 14 });
-    expect(wrapText(on.text, on.start, on.end, ["**", "**"]).text).toBe("push it back now");
-    expect(wrapText("abc", 1, 1, ["**", "**"]).text).toBe("abc");
+  it("reads lists, and leaves other lines alone", () => {
+    expect(richLines("سلام\n• یک\n• **دو**\n۳. سه\n1.5 GB").map((l) => [l.item, l.runs.map((r) => r.text).join("")])).toEqual([
+      [undefined, "سلام"], ["•", "یک"], ["•", "دو"], [3, "سه"], [undefined, "1.5 GB"],
+    ]);
+    expect(spoken("• push it […]\n2. now")).toBe("push it , \nnow");
   });
 });
 
 describe("one form, several cards", () => {
+  it("keeps a sound away from the question of a blank", () => {
+    const media = [{ id: "p", side: "front" as const }, { id: "s", side: "front" as const, kind: "audio" as const }];
+    expect(draftCards({ kind: "cloze", front: "{{a}} b", back: "", media })[0].media).toEqual([media[0], { ...media[1], side: "back" }]);
+  });
   it("makes a card for each blank", () => {
     const c = draftCards({ kind: "cloze", front: "Could we {{push it back}} {{ a week }}?", back: "" });
     expect(c.map((x) => [x.front, x.back])).toEqual([
@@ -57,6 +60,7 @@ describe("one form, several cards", () => {
   it("puts pictures in the backup and still reads older files", () => {
     const d = makeDump({ media: [{ id: "m", data: "data:image/jpeg;base64,AA==" }] });
     expect(parseBackup(JSON.stringify(d)).data.media).toHaveLength(1);
+    expect(parseBackup(JSON.stringify({ ...d, version: 3 })).data).toEqual(d.data);
     expect(parseBackup(JSON.stringify({ ...d, version: 2, data: { cards: [] } })).version).toBe(2);
   });
 });

@@ -1,6 +1,6 @@
 import type { Published } from "./content";
 import { uid } from "./id";
-import { plainText } from "./cardtext";
+import { plainText, spoken } from "./cardtext";
 import { hasPersian, normalize } from "./text";
 
 /**
@@ -28,7 +28,7 @@ export const myWord = (f: MyWordInput, id = `my-${uid()}`): Word => ({
 /** The word behind a card: meaning on the front, English on the back. Marks stay on the card only. */
 export function wordOfCard(c: { front: string; back: string; example?: string }, id?: string): Word | null {
   const headword = plainText(c.back).replace(/\s+/g, " ").trim();
-  const w = myWord({ headword, fa: plainText(c.front).replace(/\n/g, "،"), example: c.example }, id);
+  const w = myWord({ headword, fa: spoken(c.front).replace(/\n/g, "،"), example: c.example }, id);
   return /[a-z]/i.test(headword) && w.fa.length ? w : null;
 }
 
