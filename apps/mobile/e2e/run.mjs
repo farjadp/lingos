@@ -312,21 +312,50 @@ try {
   // ---------- Decks and errors ----------
   await go("/decks");
   await btn("دستهٔ تازه").click();
-  await btn("کارت تازه").click();
   await box("نام دسته").fill("گزارش");
   await btn("ساختن دسته").click();
   await btn("گزارش").waitFor();
-  await box("روی کارت (سؤال یا نشانه)").fill("سلام");
-  await box("پشت کارت (عبارت هدف)").fill("Hello");
+  await btn("گزارش").click();
+  await btn("کارت تازه در گزارش").click();
+  const chosen = async (label, text, part) => {
+    await box(label).fill(text);
+    await box(label).evaluate((el, [i, n]) => { el.focus(); el.setSelectionRange(i, i + n); }, [text.indexOf(part), part.length]);
+    await p.keyboard.press("Shift");
+    await p.waitForTimeout(100);
+  };
+  await box("روی کارت").fill("سلام");
+  await chosen("پشت کارت", "Hello there", "Hello");
+  await btn("پررنگ").click();
+  const picture = p.waitForEvent("filechooser");
+  await btn("افزودن تصویر").click();
+  await (await picture).setFiles(path.join(import.meta.dirname, "../assets/icon.png"));
+  await btn("برداشتن تصویر").waitFor();
+  await box("برچسب‌ها (اختیاری)").fill("سلام و احوال");
+  await shot("card");
   await btn("افزودن کارت").click();
   await see("کارت اضافه شد");
+  d = await db();
+  let hello = d.cards.find((c) => c.back === "**Hello** there");
+  ok("a card with a mark, a picture and a tag", hello?.media.length === 1 && hello.media[0].side === "back" && d.media.length === 1 && hello.tags[0] === "سلام و احوال");
+  await p.getByText("جای خالی").filter({ visible: true }).first().click();
+  await chosen("جمله", "We need to iron out the details.", "iron out");
+  await btn("جای خالی").click();
+  await see("We need to […] the details.");
+  await shot("cloze");
+  await btn("افزودن کارت").click();
+  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).front.includes("[…]")));
+  await go(`/card?id=${hello.id}`);
+  await box("پشت کارت").fill("Hello");
+  await btn("ذخیرهٔ تغییر").click();
+  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === "Hello"));
+  await go("/decks");
   d = await db();
   ok("card goes to the new deck", d.cards.find((c) => c.back === "Hello").deckId === d.decks.find((x) => x.name === "گزارش").id);
   await shot("decks");
   await btn("گزارش").click();
   await btn("حذف دسته").click();
   await p.waitForFunction((n) => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).decks).length === n - 1, d.decks.length);
-  ok("deleting a deck removes its cards", (await db()).cards.length < d.cards.length);
+  ok("deleting a deck removes its cards and pictures", (await db()).cards.length < d.cards.length && !(await db()).media?.length);
   await go("/errors");
   await btn("ترتیب عدد").click();
   await btn("ویرایش").click();
@@ -388,7 +417,7 @@ try {
   // ---------- Every screen at a narrow width ----------
   await p.setViewportSize({ width: 360, height: 740 });
   const bad = [];
-  for (const u of ["/", "/practice", "/review", "/words", "/new-words", "/add-word", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/review", "/words", "/new-words", "/add-word", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/card", "/errors", "/insights", "/settings"]) {
     await go(u);
     await p.locator("[role=button]").first().waitFor();
     await p.waitForTimeout(150);

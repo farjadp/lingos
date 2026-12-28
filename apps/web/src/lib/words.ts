@@ -1,4 +1,5 @@
 import { meanings, myWords, wordCard, type MyWordInput, type Word } from "@lingos/core";
+import { dropUnusedPictures } from "./cards";
 import { db } from "./db";
 
 /** Words the learner adds stay in this browser, in one row, and go into the backup file with everything else. */
@@ -19,10 +20,12 @@ export const changeMyWord = (id: string, f: MyWordInput) =>
     await db.cards.filter((c) => c.sourceId === id).modify({ front: card.front, back: card.back, example: card.example || undefined });
   });
 
-export const removeMyWord = (id: string) =>
-  db.transaction("rw", db.meta, db.cards, db.reviews, async () => {
+export async function removeMyWord(id: string) {
+  await db.transaction("rw", db.meta, db.cards, db.reviews, async () => {
     await write((await read()).filter((w) => w.id !== id));
     const cards = (await db.cards.filter((c) => c.sourceId === id).primaryKeys()) as string[];
     await db.reviews.where("cardId").anyOf(cards).delete();
     await db.cards.bulkDelete(cards);
   });
+  await dropUnusedPictures();
+}

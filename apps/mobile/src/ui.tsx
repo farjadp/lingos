@@ -1,4 +1,4 @@
-import { fa, ROWS, type VoiceLang } from "@lingos/core";
+import { fa, isLatin, plainText, richRuns, ROWS, type VoiceLang } from "@lingos/core";
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
@@ -45,9 +45,22 @@ export function En({ children, style, bold, muted, small, center }: TProps) {
 }
 /** English inside a Persian sentence. */
 export const Mix = ({ children }: { children: string }) => <RNText style={{ fontFamily: "Inter" }}>{`\u2068${children}\u2069`}</RNText>;
-const isLatin = (t: string) => /^[\x00-\x7F\u00C0-\u02FF\u2010-\u2027…]+$/.test(t);
 /** For text the learner wrote: pick the direction from the letters. */
 export const Any = (p: TProps & { children: string }) => (isLatin(p.children) ? <En {...p} /> : <T {...p} />);
+
+/** Card text with its bold, italic, underlined and highlighted parts. */
+export function Rich({ children, ...p }: TProps & { children: string }) {
+  const latin = isLatin(plainText(children));
+  const Base = latin ? En : T;
+  return (
+    <Base {...p}>{richRuns(children).map((r, i) => (
+      <RNText key={i} style={[
+        r.marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, r.marks.includes("i") && { fontStyle: "italic" },
+        r.marks.includes("u") && { textDecorationLine: "underline" }, r.marks.includes("h") && { backgroundColor: "#FFE58A", color: C.ink },
+      ]}>{r.text}</RNText>
+    ))}</Base>
+  );
+}
 
 export const H1 = ({ children }: { children: ReactNode }) => <T style={s.h1}>{children}</T>;
 export const H2 = ({ children }: { children: ReactNode }) => <T style={s.h2}>{children}</T>;

@@ -1,5 +1,5 @@
 import type {
-  Attempt, Card, Chat, ChatMessage, ContentBundle, Deck, ErrorOccurrence, ErrorPattern, Exercise, Meta,
+  Attempt, Card, Chat, ChatMessage, ContentBundle, Deck, ErrorOccurrence, ErrorPattern, Exercise, Media, Meta,
   ReviewEvent, Situation,
 } from "@lingos/core";
 import Dexie, { type EntityTable } from "dexie";
@@ -18,6 +18,7 @@ export const db = new Dexie("lingos") as Dexie & {
   occurrences: EntityTable<ErrorOccurrence, "id">;
   chats: EntityTable<Chat, "id">;
   messages: EntityTable<ChatMessage, "id">;
+  media: EntityTable<Media, "id">;
   meta: EntityTable<Meta, "key">;
   /** Copy of the server's published content. Not part of a backup. */
   cache: EntityTable<{ key: string; value: ContentBundle }, "key">;
@@ -39,3 +40,4 @@ db.version(2).stores({
   messages: "id, chatId, createdAt",
   cache: "key",
 });
+db.version(3).stores({ media: "id" });

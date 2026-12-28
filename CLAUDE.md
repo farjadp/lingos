@@ -36,6 +36,7 @@ Personal English practice for a Persian speaker, built around real work moments.
 - Icons come from Lucide only. Charts use one green ramp (`#7DB894`, `#46895F`, `#1D5B34`), each with its numbers in text.
 - Movement is short and is off when the device asks for less motion.
 - Every field for words has a microphone, except spelling practice, addresses and keys. The learner sees the text before anything is sent.
+- Card text is plain text with marks (`**b**`, `~~i~~`, `__u__`, `==h==`, read by `packages/core/src/cardtext.ts`). Show it with `Rich`, search and speak it with `plainText`, never as HTML.
 - Study screens are light, conversation screens are dark.
 
 ## Plan

@@ -7,18 +7,7 @@ import SpeakButton from "@/components/SpeakButton";
 import WordTabs from "@/components/WordTabs";
 import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
-
-/** Make the photo smaller. Drawing it again also drops the location data inside the file. */
-async function shrink(file: File): Promise<string> {
-  const img = await createImageBitmap(file);
-  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(img.width * k));
-  c.height = Math.max(1, Math.round(img.height * k));
-  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-  img.close();
-  return c.toDataURL("image/jpeg", 0.8);
-}
+import { shrink } from "@/lib/image";
 
 export default function Photo() {
   const [image, setImage] = useState("");

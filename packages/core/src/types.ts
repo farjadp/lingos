@@ -27,12 +27,28 @@ export interface Card {
   back: string;
   example?: string;
   fa?: string;
+  /** Pictures on the card. The picture itself is a row in `media`. */
+  media?: CardMedia[];
+  tags?: string[];
+  /** The learner changed a ready-made card, so a sync leaves its text alone. */
+  edited?: boolean;
   source: "manual" | "practice" | "error" | "sample" | "word" | "chat" | "photo";
   sourceId?: string;
   createdAt: string;
   /** Copy of fsrs.due, indexed for the review queue. */
   due: string;
   fsrs: FsrsState;
+}
+
+export interface CardMedia {
+  id: string;
+  side: "front" | "back";
+}
+
+export interface Media {
+  id: string;
+  /** A small JPEG as a data URL. */
+  data: string;
 }
 
 export interface ReviewEvent {
@@ -141,6 +157,7 @@ export const TABLES = [
   "occurrences",
   "chats",
   "messages",
+  "media",
   "meta",
 ] as const;
 export type TableName = (typeof TABLES)[number];

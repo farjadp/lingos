@@ -1,4 +1,5 @@
-import { newFsrsState, nowIso, reviewCard, uid, type Card, type Grade } from "@lingos/core";
+import { newFsrsState, nowIso, reviewCard, uid, unusedMedia, type Card, type Grade, type Media } from "@lingos/core";
+import { hide } from "./content";
 import { db } from "./db";
 
 /**
@@ -20,7 +21,7 @@ export async function recordReview(cardId: string, rating: Grade, expectedDue: s
 /** Add a card unless the same front and back already exist in that deck. */
 export async function addCard(
   input: Pick<Card, "deckId" | "front" | "back"> &
-    Partial<Pick<Card, "example" | "fa" | "source" | "sourceId">>,
+    Partial<Pick<Card, "example" | "fa" | "source" | "sourceId" | "media" | "tags">>,
 ): Promise<"added" | "duplicate"> {
   const front = input.front.trim();
   const back = input.back.trim();
@@ -35,6 +36,8 @@ export async function addCard(
       back,
       example: input.example?.trim() || undefined,
       fa: input.fa?.trim() || undefined,
+      media: input.media?.length ? input.media : undefined,
+      tags: input.tags?.length ? input.tags : undefined,
       source: input.source ?? "manual",
       sourceId: input.sourceId,
       createdAt: nowIso(),
@@ -63,4 +66,51 @@ export async function saveToDeck(
 ) {
   const r = await addCard({ ...card, deckId: await ensureDeck(deck) });
   return r === "added" ? `به دستهٔ «${deck}» اضافه شد.` : "این کارت قبلاً در مرور بود.";
+}
+
+type Text = Pick<Card, "front" | "back" | "media">;
+type Extra = Pick<Card, "example" | "fa" | "tags">;
+
+/** Save everything one form makes, with its pictures, or nothing at all. Returns the number of new cards. */
+export const saveCards = (deckId: string, cards: Text[], extra: Extra, pictures: Media[]) =>
+  db.transaction("rw", db.cards, db.media, async () => {
+    let added = 0;
+    for (const c of cards) if ((await addCard({ ...c, ...extra, deckId })) === "added") added++;
+    if (added) await db.media.bulkPut(pictures);
+    return added;
+  });
+
+/** New text on the same card. Its review history and next date stay. */
+export async function changeCard(id: string, change: Text & Extra & Pick<Card, "deckId">, pictures: Media[]) {
+  await db.transaction("rw", db.cards, db.media, async () => {
+    await db.media.bulkPut(pictures);
+    await db.cards.update(id, { ...change, front: change.front.trim(), back: change.back.trim(), edited: true });
+  });
+  await dropUnusedPictures();
+}
+
+export const dropUnusedPictures = () =>
+  db.transaction("rw", db.cards, db.media, async () => {
+    const ids = (await db.media.toCollection().primaryKeys()) as string[];
+    if (ids.length) await db.media.bulkDelete(unusedMedia(ids, await db.cards.toArray()));
+  });
+
+export async function removeCard(id: string) {
+  await db.transaction("rw", db.cards, db.reviews, db.meta, async () => {
+    await hide(id);
+    await db.reviews.where("cardId").equals(id).delete();
+    await db.cards.delete(id);
+  });
+  await dropUnusedPictures();
+}
+
+export async function removeDeck(id: string) {
+  await db.transaction("rw", db.decks, db.cards, db.reviews, db.meta, async () => {
+    await hide(id);
+    const ids = await db.cards.where("deckId").equals(id).primaryKeys();
+    await db.reviews.where("cardId").anyOf(ids).delete();
+    await db.cards.bulkDelete(ids);
+    await db.decks.delete(id);
+  });
+  await dropUnusedPictures();
 }

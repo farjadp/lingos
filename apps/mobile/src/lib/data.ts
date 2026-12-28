@@ -1,6 +1,6 @@
 import {
-  dayKey, DEFAULT_CONTENT, makeDump, meanings, myWords, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid, wordCard,
-  type Attempt, type Card, type ContentBundle, type Dump, type Grade, type MyWordInput, type Word,
+  dayKey, DEFAULT_CONTENT, makeDump, meanings, myWords, newFsrsState, nowIso, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia, wordCard,
+  type Attempt, type Card, type ContentBundle, type Dump, type Grade, type Media, type MyWordInput, type Word,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
 
@@ -48,7 +48,7 @@ export const recordReview = (s: Store, cardId: string, rating: Grade, due: strin
     return true;
   });
 
-type NewCard = Pick<Card, "front" | "back" | "source"> & Partial<Pick<Card, "example" | "fa" | "sourceId">>;
+type NewCard = Pick<Card, "front" | "back" | "source"> & Partial<Pick<Card, "example" | "fa" | "sourceId" | "media" | "tags">>;
 
 function putCard(tx: Tx, deckId: string, c: NewCard): boolean {
   const front = c.front.trim();
@@ -57,6 +57,7 @@ function putCard(tx: Tx, deckId: string, c: NewCard): boolean {
   const f = newFsrsState();
   tx.put("cards", {
     ...c, id: uid(), deckId, front, back, example: c.example?.trim() || undefined, fa: c.fa?.trim() || undefined,
+    media: c.media?.length ? c.media : undefined, tags: c.tags?.length ? c.tags : undefined,
     createdAt: nowIso(), due: f.due, fsrs: f,
   });
   return true;
@@ -80,11 +81,35 @@ export const saveToDeck = async (s: Store, deck: string, ...cards: NewCard[]) =>
   return added ? `به دستهٔ «${deck}» اضافه شد.` : "این کارت قبلاً در مرور بود.";
 };
 
+/** Pictures of deleted cards go too. */
+const dropUnusedPictures = (tx: Tx) => tx.del("media", ...unusedMedia(tx.all("media").map((m) => m.id), tx.all("cards")));
+
+type Text = Pick<Card, "front" | "back" | "media">;
+type More = Pick<Card, "example" | "fa" | "tags">;
+/** Save everything one form makes, with its pictures. Returns the number of new cards. */
+export const saveCards = (s: Store, deck: { id?: string; name?: string }, cards: Text[], more: More, pictures: Media[]) =>
+  s.mutate((tx) => {
+    const id = deck.id ?? deckNamed(tx, deck.name ?? "");
+    const added = cards.filter((c) => putCard(tx, id, { ...c, ...more, source: "manual" })).length;
+    if (added) tx.put("media", ...pictures);
+    return { id, added };
+  });
+/** New text on the same card. Its review history and next date stay. */
+export const changeCard = (s: Store, id: string, deck: { id?: string; name?: string }, change: Text & More, pictures: Media[]) =>
+  s.mutate((tx) => {
+    const old = tx.get("cards", id);
+    if (!old) return;
+    tx.put("media", ...pictures);
+    tx.put("cards", { ...old, ...change, front: change.front.trim(), back: change.back.trim(), deckId: deck.id ?? deckNamed(tx, deck.name ?? ""), edited: true });
+    dropUnusedPictures(tx);
+  });
+
 export const removeCard = (s: Store, id: string) =>
   s.mutate((tx) => {
     hide(tx, id);
     tx.del("reviews", ...tx.all("reviews").filter((r) => r.cardId === id).map((r) => r.id));
     tx.del("cards", id);
+    dropUnusedPictures(tx);
   });
 export const removeDeck = (s: Store, id: string) =>
   s.mutate((tx) => {
@@ -93,6 +118,7 @@ export const removeDeck = (s: Store, id: string) =>
     tx.del("reviews", ...tx.all("reviews").filter((r) => cards.has(r.cardId)).map((r) => r.id));
     tx.del("cards", ...cards);
     tx.del("decks", id);
+    dropUnusedPictures(tx);
   });
 
 export const getPerDay = (s: Store) => perDayOf(s.get("meta", "newPerDay")?.value);
@@ -134,6 +160,7 @@ export const removeMyWord = (s: Store, id: string) =>
     const cards = new Set(tx.all("cards").filter((c) => c.sourceId === id).map((c) => c.id));
     tx.del("reviews", ...tx.all("reviews").filter((r) => cards.has(r.cardId)).map((r) => r.id));
     tx.del("cards", ...cards);
+    dropUnusedPictures(tx);
   });
 export const metNewWords = (s: Store) => s.mutate((tx) => tx.put("meta", { key: "wordsDay", value: dayKey(new Date()) }));
 

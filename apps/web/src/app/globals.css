@@ -1005,6 +1005,120 @@ details.card > summary {
   margin: 0 0 16px;
 }
 
+/* Card text and the card editor */
+.rich {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rich mark {
+  background: #ffe58a;
+  color: var(--ink);
+  border-radius: 4px;
+}
+.card-image {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  margin: 0 auto 16px;
+  border-radius: 12px;
+}
+.richbox {
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px solid #b9b5ac;
+  border-radius: 12px;
+  background: var(--white);
+  font-size: 18px;
+}
+.richbox:focus-visible {
+  outline: 3px solid var(--voice);
+  outline-offset: 2px;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  background: var(--paper);
+}
+.tools > i {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: #b9b5ac;
+}
+.tool {
+  font: inherit;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tool.wide {
+  padding: 0 12px;
+  background: var(--white);
+  border: 1px solid #b9b5ac;
+}
+.tool:hover {
+  background: var(--line);
+}
+.tool[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--white);
+}
+.tool.recording {
+  color: var(--voice);
+}
+.tool:disabled {
+  opacity: 0.4;
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.thumbs span {
+  position: relative;
+  margin-top: 8px;
+}
+.thumbs img {
+  display: block;
+  height: 96px;
+  border-radius: 8px;
+}
+.thumbs button {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--white);
+  cursor: pointer;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
 /* The plan of the week */
 .week {
   list-style: none;

@@ -1,5 +1,5 @@
 import { TABLES, type Card, type Chat, type ChatMessage, type ContentBundle, type Attempt, type Deck,
-  type ErrorOccurrence, type ErrorPattern, type Exercise, type Meta, type ReviewEvent, type Situation } from "@lingos/core";
+  type ErrorOccurrence, type ErrorPattern, type Exercise, type Media, type Meta, type ReviewEvent, type Situation } from "@lingos/core";
 
 /**
  * All learner data, held in memory and written to the phone's database.
@@ -17,6 +17,7 @@ export interface Rows {
   occurrences: ErrorOccurrence;
   chats: Chat;
   messages: ChatMessage;
+  media: Media;
   meta: Meta;
   /** Copy of the server's content. Not part of a backup. */
   cache: { key: string; value: ContentBundle };

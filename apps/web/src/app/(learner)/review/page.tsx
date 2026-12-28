@@ -8,17 +8,10 @@ import { db } from "@/lib/db";
 import { cardQueue, dateLabel, fa, previewIntervals, SITTING, untilLabel, type Grade } from "@lingos/core";
 import { recordReview } from "@/lib/cards";
 import { getPerDay, recentReviews } from "@/lib/plan";
+import { Side } from "@/components/CardText";
 import En from "@/components/En";
 import { exitTime } from "@/lib/motion";
 import NextStep from "@/components/NextStep";
-
-const isLatin = (s: string) => /^[\x00-\x7F\u00C0-\u02FF\u2010-\u2027…]+$/.test(s);
-const Text = ({ children, className }: { children: string; className?: string }) =>
-  isLatin(children) ? (
-    <En block className={className}>{children}</En>
-  ) : (
-    <div className={className}>{children}</div>
-  );
 
 function Review() {
   const deckId = useSearchParams().get("deck");
@@ -102,7 +95,10 @@ function Review() {
         <span>
           کارت {fa(inSitting + 1)} از {fa(total)}
         </span>
-        <Link href="/">توقف</Link>
+        <span className="row">
+          {shown && <Link href={`/decks/card?id=${card.id}`}>ویرایش</Link>}
+          <Link href="/">توقف</Link>
+        </span>
       </div>
       <div className="progress" aria-hidden>
         <i style={{ width: `${(inSitting / total) * 100}%` }} />
@@ -113,13 +109,13 @@ function Review() {
         <div key={id} className={`enter ${leaving.startsWith(`${id} `) ? `leave-${leaving.split(" ").at(-1)}` : ""}`}>
         <div className={`flip ${shown ? "on" : ""}`}>
           <div className="card flash" aria-hidden={shown}>
-            <Text className="front">{card.front}</Text>
+            <Side card={card} side="front" className="front" speak />
           </div>
           {shown && (
             <div className="card flash back">
-              <Text className="muted">{card.front}</Text>
+              <Side card={card} side="front" className="muted" />
               <hr />
-              <Text className="front">{card.back}</Text>
+              <Side card={card} side="back" className="front" speak />
               {card.fa && <p className="muted" style={{ marginTop: 8 }}>{card.fa}</p>}
               {card.example && <En block className="muted small">{card.example}</En>}
             </div>

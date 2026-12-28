@@ -401,6 +401,93 @@ try {
   await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   ok("own words can be changed and deleted, with their card", (await count("cards")) === withCard - 1);
 
+  // The card editor: marks, two directions, blanks, a picture, pins, tags, and changing a card.
+  const rows = (t) => p.evaluate((t) => new Promise((r) => {
+    const q = indexedDB.open("lingos");
+    q.onsuccess = () => { const c = q.result.transaction(t).objectStore(t).getAll(); c.onsuccess = () => { q.result.close(); r(c.result); }; };
+  }), t);
+  const chooseText = (id, part) => p.evaluate(([id, part]) => {
+    const el = document.getElementById(id);
+    el.focus();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const i = n.data.indexOf(part);
+      if (i >= 0) return getSelection().setBaseAndExtent(n, i, n, i + part.length);
+    }
+    throw new Error(`no ${part}`);
+  }, [id, part]);
+  const tool = (name) => p.getByRole("button", { name, exact: true }).click();
+  await p.goto(`${B}/decks`);
+  await p.locator("a.btn", { hasText: "کارت تازه" }).first().click();
+  await p.click("#front");
+  await p.keyboard.type("یک هفته مهلت بخواه");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("محترمانه");
+  await chooseText("front", "مهلت");
+  await tool("هایلایت");
+  await p.click("#back");
+  await p.keyboard.type("Could we push it back a week?");
+  await chooseText("back", "push it back");
+  await tool("پررنگ");
+  await chooseText("back", "a week");
+  await p.keyboard.press("Control+u");
+  await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
+  await p.fill("#tags", "جلسه، مهلت");
+  await p.click("text=دوطرفه");
+  await p.waitForSelector("text=۲ کارت ساخته می‌شود");
+  await shot(p, "web-card");
+  await p.focus("#back");
+  await p.keyboard.press("Control+Enter");
+  await p.waitForSelector("text=۲ کارت اضافه شد");
+  let made = (await rows("cards")).filter((c) => c.tags?.includes("جلسه"));
+  ok("marks are saved, both directions", made.length === 2 && made.some((c) => c.front === "یک هفته ==مهلت== بخواه\nمحترمانه" && c.back === "Could we **push it back** __a week__?") && made.some((c) => c.back.startsWith("یک هفته")));
+  ok("a pinned field and the tags stay", (await p.innerText("#front")).startsWith("یک هفته") && (await p.innerText("#back")).trim() === "" && (await p.inputValue("#tags")) === "جلسه، مهلت");
+  await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
+  await p.click("text=جای خالی");
+  await p.fill("#front", "");
+  await p.click("#front");
+  await p.keyboard.type("We need to iron out the details by Friday.");
+  await chooseText("front", "iron out");
+  await p.click(".tool.wide");
+  await chooseText("front", "by Friday");
+  await p.click(".tool.wide");
+  await p.waitForSelector("text=We need to […] the details by Friday.");
+  await p.evaluate(async () => {
+    const c = document.createElement("canvas");
+    c.width = 1600; c.height = 900;
+    const g = c.getContext("2d"); g.fillStyle = "#46895F"; g.fillRect(0, 0, 1600, 900);
+    const f = new File([await new Promise((r) => c.toBlob(r))], "x.png", { type: "image/png" });
+    const d = new DataTransfer(); d.items.add(f);
+    document.getElementById("front").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await p.waitForSelector(".thumbs img");
+  await shot(p, "web-cloze");
+  await p.click("button:has-text('افزودن ۲ کارت')");
+  await p.waitForSelector("text=۲ کارت اضافه شد");
+  made = (await rows("cards")).filter((c) => c.front.includes("[…]"));
+  ok("each blank is a card, with one small picture", made.length === 2 && made.some((c) => c.back === "We need to ==iron out== the details by Friday.") && (await rows("media")).length === 1 && (await rows("media"))[0].data.startsWith("data:image/jpeg"));
+  await p.goto(`${B}/decks/card?id=${made[0].id}`);
+  await p.click("#back");
+  await p.keyboard.press("Control+a");
+  await p.keyboard.type("<b>changed</b> text");
+  await p.fill("#tags", "");
+  await p.click("text=ذخیرهٔ تغییر");
+  await p.waitForFunction(() => !location.search);
+  const now = (await rows("cards")).find((c) => c.id === made[0].id);
+  ok("a changed card keeps its schedule, and typed code stays text", now.back === "<b>changed</b> text" && !now.tags && now.due === made[0].due && now.media.length === 1);
+  await p.goto(`${B}/decks`);
+  await p.click(".chip:has-text('#مهلت')");
+  await p.waitForFunction(() => document.querySelectorAll(".list > li").length >= 3);
+  await shot(p, "web-card-tags");
+  await p.fill("#q", "iron out");
+  for (const c of made) {
+    await p.fill("#q", c.id === made[0].id ? "changed" : "iron out");
+    await p.locator(".list > li .danger").first().click();
+    await p.waitForFunction(() => document.querySelectorAll(".list > li").length === 0);
+  }
+  for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
+  ok("the picture goes with its last card", (await count("media")) === 0);
+
   // A moment from work, saved with one sentence.
   await p.goto(`${B}/capture`);
   await p.fill("#text", "می‌خواستم بگویم زمان کم است.");
@@ -477,7 +564,7 @@ try {
   await bk.saveAs(back);
   const text = readFileSync(back, "utf8");
   const d = JSON.parse(text);
-  ok("backup has chats and no access key", d.version === 2 && d.data.messages.length === 3 && !text.includes(KEY));
+  ok("backup has chats and no access key", d.version === 3 && d.data.messages.length === 3 && !text.includes(KEY));
   await p.click("text=پاک کردن دادهٔ این مرورگر");
   await p.waitForSelector("text=همه چیز از این مرورگر پاک شد");
   await p.reload();
@@ -522,7 +609,7 @@ try {
   await L.context().close();
 
   const bad = [];
-  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/words/new", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/words/new", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/decks/card", "/errors", "/insights", "/settings"]) {
     await m.goto(B + u);
     await m.waitForSelector("main h1, main .card");
     if (!(await wide(m))) bad.push(u);

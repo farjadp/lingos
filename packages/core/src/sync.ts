@@ -75,7 +75,7 @@ export function planSync(
       const have = cards.get(id);
       const text = { front: c.front, back: c.back, example: c.example, fa: c.fa };
       if (have) {
-        plan.cards.push({ ...have, ...text });
+        plan.cards.push(have.edited ? have : { ...have, ...text });
       } else {
         const f = newFsrsState(now);
         plan.cards.push({

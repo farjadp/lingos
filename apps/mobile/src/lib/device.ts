@@ -48,7 +48,7 @@ export function ask(title: string, text: string, yes: string): Promise<boolean> 
  * Take or choose a photo. It is made smaller and saved again as JPEG, which also
  * drops the location inside the file. Returns null if the learner cancels.
  */
-export async function pickPhoto(from: "camera" | "library"): Promise<string | null> {
+export async function pickPhoto(from: "camera" | "library", max = 1280): Promise<string | null> {
   if (from === "camera") {
     const p = await Picker.requestCameraPermissionsAsync();
     if (!p.granted) throw new Error("اجازهٔ دوربین داده نشد. از تنظیمات گوشی فعالش کن یا عکس آماده انتخاب کن.");
@@ -59,7 +59,7 @@ export async function pickPhoto(from: "camera" | "library"): Promise<string | nu
   const a = r.assets[0];
   try {
     const work = ImageManipulator.manipulate(a.uri);
-    if (Math.max(a.width, a.height) > 1280) work.resize(a.width >= a.height ? { width: 1280 } : { height: 1280 });
+    if (Math.max(a.width, a.height) > max) work.resize(a.width >= a.height ? { width: max } : { height: max });
     const out = await (await work.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
     for (const uri of [a.uri, out.uri]) remove(uri);
     if (!out.base64) throw new Error();

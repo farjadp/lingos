@@ -1,14 +1,30 @@
-import { cardQueue, dateLabel, fa, previewIntervals, SITTING, untilLabel, type Grade } from "@lingos/core";
+import { cardQueue, dateLabel, fa, isLatin, plainText, previewIntervals, SITTING, untilLabel, type Card as CardRow, type CardMedia, type Grade } from "@lingos/core";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
 import { useJob, useStore } from "@/lib/app";
 import { getPerDay, recordReview } from "@/lib/data";
 import { Deal, exitTime, Flip, type Way } from "@/motion";
 import NextStep from "@/lib/today";
-import { Any, Btn, C, Card, En, H1, Problem, Row, Screen, T, useSettled } from "@/ui";
+import { Btn, C, Card, En, H1, Problem, Rich, Row, Screen, Speak, T, useSettled } from "@/ui";
 
 const FACE = { minHeight: 280, justifyContent: "center", paddingVertical: 32, gap: 8 } as const;
+
+/** One side of a card: its pictures, its text and, for English, a button to hear it. */
+function Side({ card, side, small }: { card: CardRow; side: CardMedia["side"]; small?: boolean }) {
+  const s = useStore();
+  const text = plainText(card[side]);
+  return (
+    <>
+      {(card.media ?? []).filter((m) => m.side === side).map((m) => {
+        const row = s.get("media", m.id);
+        return row && <Image key={m.id} source={{ uri: row.data }} accessibilityLabel="تصویر کارت" resizeMode="contain" style={{ width: "100%", height: small ? 80 : 200, borderRadius: 12 }} />;
+      })}
+      {text !== "" && <Rich center bold={!small} muted={small} style={small ? undefined : { fontSize: 24, lineHeight: 40 }}>{card[side]}</Rich>}
+      {!small && /[a-z]/i.test(text) && isLatin(text) && <Row style={{ justifyContent: "center" }}><Speak text={text.replaceAll("[…]", ", ")} /></Row>}
+    </>
+  );
+}
 
 export default function Review() {
   const { deck } = useLocalSearchParams<{ deck?: string }>();
@@ -93,18 +109,21 @@ export default function Review() {
         </View>
       </>
     ) : <Btn wide onPress={settled(() => setShown(id))}>پاسخ را نشان بده</Btn>}>
-      <T muted small>{deckRow ? `${deckRow.name} · ` : ""}کارت {fa(at + 1)} از {fa(total)}</T>
+      <Row between>
+        <T muted small>{deckRow ? `${deckRow.name} · ` : ""}کارت {fa(at + 1)} از {fa(total)}</T>
+        {open && <Btn kind="quiet" onPress={() => router.push({ pathname: "/card", params: { id: card.id } })}>ویرایش</Btn>}
+      </Row>
       <View style={{ height: 8, borderRadius: 4, backgroundColor: C.line, overflow: "hidden" }}>
         <View style={{ height: 8, width: `${(at / total) * 100}%`, backgroundColor: C.ink }} />
       </View>
       <Deal key={id} leave={leaving?.id === id ? leaving.way : undefined}>
         <Flip open={open}
-          front={<Card style={FACE}><Any bold center style={{ fontSize: 24, lineHeight: 40 }}>{card.front}</Any></Card>}
+          front={<Card style={FACE}><Side card={card} side="front" /></Card>}
           back={
             <Card style={FACE}>
-              <Any muted center>{card.front}</Any>
+              <Side card={card} side="front" small />
               <View style={{ height: 1, backgroundColor: C.line, marginVertical: 16 }} />
-              <Any bold center style={{ fontSize: 24, lineHeight: 36 }}>{card.back}</Any>
+              <Side card={card} side="back" />
               {card.fa && <T muted center>{card.fa}</T>}
               {card.example && <En muted small center>{card.example}</En>}
             </Card>
