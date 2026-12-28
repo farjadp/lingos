@@ -400,7 +400,7 @@ describe("the contract", () => {
     const device = { seen: 7, due: false, skipped: [] as number[], files: new Map([["photo", true]]) };
     const packages = { items: [] as { seq: number; id: string; bytes: number }[], more: false, last: 7 }, words = { keys: [], items: [], more: false };
     const item = { seq: 8, id: "p", bytes: 1 };
-    expect(lostByRestart(device, { packages, words })).toEqual({ safe: true, readAgain: false, packages: [], files: [], words: 0 });
+    expect(lostByRestart(device, { packages, words })).toEqual({ safe: true, readAgain: false, packages: [], files: [], words: { waiting: 0, more: false } });
     // Right after a recovery: nothing was read yet.
     expect(lostByRestart({ ...device, seen: 0 }, { packages: { items: [item], more: true, last: 900 }, words })).toMatchObject({ safe: false, readAgain: true, packages: [8] });
     expect(lostByRestart(device, { packages: { items: [item], more: false, last: 8 }, words })).toMatchObject({ safe: false, packages: [8] });
@@ -408,7 +408,9 @@ describe("the contract", () => {
     expect(lostByRestart({ ...device, skipped: [3] }, { packages, words })).toMatchObject({ safe: false, packages: [3] });
     // All cards are here, but one picture is not.
     expect(lostByRestart({ ...device, files: new Map([["photo", true], ["sound", false]]) }, { packages, words })).toMatchObject({ safe: false, files: ["sound"] });
-    expect(lostByRestart(device, { packages, words: { ...words, items: [{ seq: 1, id: "w", deviceId: "d", body: "AAAA" }] } })).toMatchObject({ safe: false, words: 1 });
+    const waiting = (count: number, more: boolean) => ({ ...words, more, items: Array.from({ length: count }, (_, i) => ({ seq: i + 1, id: `w${i}`, deviceId: "d", body: "AAAA" })) });
+    expect(lostByRestart(device, { packages, words: waiting(1, false) })).toMatchObject({ safe: false, words: { waiting: 1, more: false } });
+    expect(lostByRestart(device, { packages, words: waiting(WORDS_LIMIT, true) })).toMatchObject({ safe: false, words: { waiting: 100, more: true } });
     // The server went back, so what this device has seen says nothing about it.
     expect(lostByRestart(device, { packages: { ...packages, last: 2 }, words })).toMatchObject({ safe: false, readAgain: true });
     expect(lostByRestart({ ...device, due: true }, { packages, words })).toMatchObject({ safe: false, readAgain: true });

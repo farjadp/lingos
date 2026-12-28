@@ -50,8 +50,18 @@ export const ROUTES = [
   { method: "POST", path: "/invites", access: "full" },
   /**
    * Also deletes the connection codes that device has made. It could have used one, or changed the recovery code, just
-   * before: look at `devices`, and when `newCodeNeeded` says so, ask for a new recovery code. For a stolen device the
-   * first choice is `/restart`, because it also has the key.
+   * before: look at `devices`, and when `newCodeNeeded` says so, ask for a new recovery code.
+   *
+   * For a stolen device, in this order:
+   *
+   * 1. Remove it, and every other device this person does not know.
+   * 2. Make a new recovery code. `from` is the `recoveryVersion` of the last answer in 1. When it is refused, somebody
+   *    was faster: begin again at 1.
+   * 3. Look at the list of devices once more. Is there one this person does not know, begin again at 1.
+   * 4. Get everything that `lostByRestart` names.
+   * 5. `/restart`. It is still needed, because the stolen device has the key.
+   *
+   * After 2 the thief can neither restart nor recover, so there is time for 4.
    */
   { method: "DELETE", path: "/devices/:id", access: "full" },
   { method: "PUT", path: "/recovery", access: "full" },
@@ -69,7 +79,8 @@ export const ROUTES = [
    * A restart deletes everything on the server, so first look at `lostByRestart`. Right after a recovery the server may
    * hold the only full copy.
    *
-   * Until the restart a thief is still connected and can do the same. When the thief was faster, no token and no recovery
+   * A thief who is still connected can do the same, so for a stolen device follow the order at `DELETE /devices/:id`,
+   * where this is the last step. When the thief was faster, no token and no recovery
    * code works any more. The way back is `/empty` with the setup code and then `/claim`, from a device that still has the
    * data. So `not_connected` never deletes cards, answers or pictures on a device.
    */
@@ -215,8 +226,7 @@ export function startOver(seen: number, last: number, saved: { before?: Date; du
 
 /**
  * What a restart would delete and this device does not have. Ask the server right before, and restart without a question
- * only when `safe`. Otherwise show what is missing and let the person decide: first get it, or restart without it, which
- * may be right when a thief is connected.
+ * only when `safe`. Otherwise show what is missing and let the person decide: first get it, or restart without it.
  */
 export function lostByRestart(device: {
   seen: number;
@@ -237,8 +247,9 @@ export function lostByRestart(device: {
   const packages = [...new Set([...device.skipped, ...items.map((p) => p.seq)])];
   /** Then the packages here do not say what the server has, or there are more than the ones named. */
   const readAgain = more || device.due || last < device.seen;
-  const words = server.words.items.length;
-  return { safe: !readAgain && !packages.length && !files.length && !words, readAgain, packages, files, words };
+  /** With `more`, say "`waiting` or more": only the first page was counted. */
+  const words = { waiting: server.words.items.length, more: server.words.more };
+  return { safe: !readAgain && !packages.length && !files.length && !words.waiting && !words.more, readAgain, packages, files, words };
 }
 /**
  * Compare with every `/me` and after every removal, and warn at once: somebody else has made a new recovery code, so the
