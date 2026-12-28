@@ -23,14 +23,14 @@ These answers give **4+** by Apple's table.
 
 Apple's definitions page has no question about AI. If App Store Connect shows one, the answer is: **yes, the app has an AI chat that writes free text.** The review notes say so too.
 
-The answers above describe the content that comes with the app. The AI can write something else. The server gives each partner a work role (`apps/web/src/server/ai.ts`), but LingOS has no filter of its own: it depends on the AI company's filters.
+The answers above describe the content that comes with the app. The AI can write something else. The app gives each partner a work role (`packages/core/src/provider.ts`), but LingOS has no filter of its own: it depends on the AI company's filters.
 
 ## Raise it to 18+
 
 Recommended: under "Age Categories and Override", choose **Override to Higher Age Rating, 18+**.
 
-- Google's terms for Gemini do not allow it in apps that are for people under 18 or likely to be used by them ([terms](https://ai.google.dev/gemini-api/terms)), and the server lets the admin choose Gemini (`PROVIDERS` in `apps/web/src/server/keys.ts`).
+- Google's terms for Gemini do not allow it in apps that are for people under 18 or likely to be used by them ([terms](https://ai.google.dev/gemini-api/terms)), and the learner can choose Gemini (`AI_SERVICE` in `packages/core/src/ai.ts`).
 - The app is made for work, and the privacy policy says it is not for children.
 - 4+ does not fit well with an open AI chat.
 
-The owner decides. Lower than 18+ makes sense only if Gemini is not used.
+The owner decides. Lower than 18+ makes sense only if Gemini is taken out of the app.

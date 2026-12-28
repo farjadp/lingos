@@ -64,13 +64,13 @@ YOUR DATA
 There is no account, no advertising and no tracking. Your cards, answers and chats are stored on your phone. You can save a backup file, restore it or delete everything.
 
 OPTIONAL AI FEATURES
-These need the address of a LingOS server and an access key, which do not come with the app. Everything above works without them.
+These need your own API key from OpenAI, Google (Gemini) or Anthropic (Claude). The key does not come with the app, and that company charges your account for its use. Everything above works without a key.
 • Conversation with made-up work partners
 • Translation for the person you are talking to
 • One suggestion about your answer
 • Words from a photo
-• Speech to text
-Before the first request, the app names the AI company that will receive your text, photo or sound and asks for your permission. You can withdraw it at any time. AI can be wrong.
+• Speech to text (OpenAI or Gemini key)
+Your key stays in the secure storage of your phone, and requests go straight to the company you chose. Before the first request, the app names the AI company that will receive your text, photo or sound and asks for your permission. You can withdraw it at any time. AI can be wrong.
 
 The app comes with a small starter set of situations, cards and words. You add your own from there.
 
@@ -88,10 +88,8 @@ LingOS تمرین انگلیسی برای فارسی‌زبان‌هاست و ا
 • بدون حساب کاربری، تبلیغ و ردیابی
 • کارت‌ها، جواب‌ها و گفت‌وگوها روی گوشی خودت
 
-گفت‌وگو با هوش مصنوعی، ترجمه، بازخورد، عکس و تبدیل صدا به متن اختیاری‌اند. برای آن‌ها نشانی یک سرور LingOS و کلید دسترسی لازم است که همراه برنامه نیست. پیش از اولین درخواست، برنامه نام شرکت هوش مصنوعی را می‌گوید و اجازه می‌گیرد.
+گفت‌وگو با هوش مصنوعی، ترجمه، بازخورد، عکس و تبدیل صدا به متن اختیاری‌اند. برای آن‌ها کلید API خودت از OpenAI، Google (Gemini) یا Anthropic (Claude) لازم است که همراه برنامه نیست و هزینه‌اش را همان شرکت از حسابت می‌گیرد. کلید در حافظهٔ امن گوشی می‌ماند. پیش از اولین درخواست، برنامه نام شرکت هوش مصنوعی را می‌گوید و اجازه می‌گیرد.
 ```
-
-**Depends on the owner:** if the app gets a server that everyone can use, change the "OPTIONAL AI FEATURES" part and its Persian lines. As written, they are true for the code today: there is no built-in server address (`apps/mobile/src/lib/device.ts`, `apps/mobile/src/app/settings.tsx`).
 
 ### What proves each claim
 
@@ -106,6 +104,8 @@ LingOS تمرین انگلیسی برای فارسی‌زبان‌هاست و ا
 | Word search, add one or many, spelling | `apps/mobile/src/app/(tabs)/words.tsx`, `add-word.tsx`, `new-words.tsx` |
 | Mistakes and charts | `apps/mobile/src/app/errors.tsx`, `insights.tsx` |
 | Backup, restore, delete | `apps/mobile/src/app/settings.tsx` |
+| Own API key, straight to the company | `openOwnAi` and `askOwnAi` in `packages/core/src/provider.ts`, `useAi` in `apps/mobile/src/lib/app.tsx` |
+| Key in secure storage | `savedAi` in `apps/mobile/src/lib/device.ts` |
 | Permission by company name, withdrawal | `useConsent` in `apps/mobile/src/lib/app.tsx`, `aiConsent` in `packages/core/src/ai.ts`, `apps/mobile/src/app/settings.tsx` |
 | Small starter set | `packages/core/src/default-content.ts` |
 
