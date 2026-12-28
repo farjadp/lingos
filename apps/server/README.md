@@ -14,6 +14,12 @@ The contract is in `packages/core/src/sync-box/api.ts`. Settings are in `wrangle
 - **Choose a name for the Worker that is hard to guess**, such as `lingos-` and eight random letters. Cloudflare's button shows the field "Worker name" on its setup page. Change `lingos-add-random-letters` there. From a terminal, change `name` in `wrangler.jsonc`. Cloudflare's free plan has 100,000 requests a day for the whole account. A stranger who knows the address can use them up. Then every Worker in the account stops until midnight UTC. Nothing is lost and there is no bill, and practice goes on without the server.
 - If other Workers in your account matter, use a separate Cloudflare account for this one.
 
+## Changing the database
+
+The tables are in `src/schema.ts`. The first entry was still edited while nobody had installed this server. **From the first real installation on, never change an entry: only add one at the end.** An installed server runs only the entries it has not seen.
+
+Never deploy this server over one of the trial Workers. Their storage has another layout.
+
 ## Tests
 
 `npm test -w apps/server` starts the server in Cloudflare's own runtime on this computer. It needs Node 22.19 or newer, and no Cloudflare account.

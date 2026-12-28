@@ -374,8 +374,10 @@ describe("words from an extension", () => {
     // Version 2 outside the lock.
     for (let i = 0; i < 3; i++) await s.ask("/words", { method: "POST", token: e.token, json: { id: `w${i}`, body: `Ag${"A".repeat(60)}` } });
     const clear = async () => {
+      // Words first, devices second: an extension connected in between would look removed.
+      const { items } = Answers.words.parse((await s.ask("/words", o)).json);
       const here = new Set((await me(s, o)).devices.map((d) => d.id));
-      for (const w of Answers.words.parse((await s.ask("/words", o)).json).items)
+      for (const w of items)
         await openWord(crypto, key, o.vault, w.id, w.body).catch(async (err) => {
           if (dropsWord(err, !here.has(w.deviceId))) await s.ask(`/words/${w.id}`, { ...o, method: "DELETE" });
         });

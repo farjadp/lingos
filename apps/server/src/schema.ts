@@ -1,5 +1,5 @@
 /**
- * Never change an entry after a release. Add one at the end.
+ * From the first real installation on, never change an entry. Add one at the end.
  *
  * Tokens, proofs and invite ids are stored only as hashes, keys only locked. The names of devices are readable.
  */
