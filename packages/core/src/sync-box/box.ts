@@ -159,6 +159,8 @@ export function splitRecords<T>(records: Iterable<T>): { packages: T[][]; tooLar
 // The content of an id never changes, so an upload can go on later, or on another device, with the missing parts.
 // Repair, when the parts on the server do not open together: a device that has the original deletes the file there and
 // sends it again. A device without the original never deletes it.
+// After finishing an upload that already had parts on the server, get the whole file and open it once. Those parts may
+// come from another version of the file, and nobody else will notice while the original is still here.
 
 const TYPE = /^(image|audio)\/[a-z0-9][a-z0-9.-]{0,60}$/;
 
@@ -258,8 +260,8 @@ export const openRecovery = async (crypto: BoxCrypto, code: Code<"recovery">, va
 
 /**
  * What a claim and a restart are made of. Everything in it is new, always together: a restart that keeps the recovery
- * code would leave the person who stole it a way back. Save all of it on the device before sending. When the answer gets
- * lost, `/recover` with this code gives a new token.
+ * code would leave the person who stole it a way back. Save all of it on the device before sending, next to the old key
+ * and token. What to do when the answer gets lost is written at `/restart` in the list of routes.
  */
 export async function newVault(crypto: BoxCrypto) {
   const vaultId = newVaultId(crypto), key = newDataKey(crypto), code = newCode(crypto, "recovery");
@@ -304,9 +306,12 @@ export const openWordsKey = async (crypto: BoxCrypto, key: DataKey, vaultId: str
 
 /** Direction marks can make a text look like another one. The half-space of Persian is not one of them. */
 export const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+/** Takes up no place on the screen, or an empty one. Written out, because not every phone knows \p{…} in a pattern. */
+const UNSEEN = /[\s\u00ad\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|[\udb40-\udb43][\udc00-\udfff]/g;
+export const canBeSeen = (text: string) => text.replace(UNSEEN, "") !== "";
 const line = (max: number) => z.string().max(max).refine((s) => !HIDDEN.test(s));
 /** Plain text from a web page, without the marks of card text. The extension takes hidden characters out before it locks. */
-export const NewWord = z.strictObject({ headword: line(200).refine((s) => s.trim() !== ""), fa: line(500), example: line(1000).optional(), addedAt: z.iso.datetime() });
+export const NewWord = z.strictObject({ headword: line(200).refine(canBeSeen), fa: line(500), example: line(1000).optional(), addedAt: z.iso.datetime() });
 export type NewWord = z.infer<typeof NewWord>;
 
 export async function lockWord(crypto: BoxCrypto, key: WordsKey, vaultId: string, id: string, word: NewWord): Promise<string> {
@@ -315,7 +320,15 @@ export async function lockWord(crypto: BoxCrypto, key: WordsKey, vaultId: string
   return toBase64url(await lock(crypto, key, "word", vaultId, id, utf8(JSON.stringify({ v: 1, word: ok.data })), MAX_WORD));
 }
 export async function openWord(crypto: BoxCrypto, key: WordsKey, vaultId: string, id: string, body: string): Promise<NewWord> {
-  const ok = NewWord.safeParse(content(await open(crypto, key, "word", vaultId, id, fromBase64url(body, MAX_WORD + BOX_EXTRA), MAX_WORD)).word);
+  const plain = await open(crypto, key, "word", vaultId, id, fromBase64url(body, MAX_WORD + BOX_EXTRA), MAX_WORD);
+  let read: Record<string, unknown>;
+  try {
+    read = content(plain);
+  } catch (e) {
+    // An extension must not be able to stop syncing on every device, so its "newer" counts for this word only.
+    throw e instanceof BoxError && e.code === "update_app" ? new BoxError("newer_box") : e;
+  }
+  const ok = NewWord.safeParse(read.word);
   if (!ok.success) throw new BoxError("damaged");
   return ok.data;
 }
@@ -323,5 +336,9 @@ export async function openWord(crypto: BoxCrypto, key: WordsKey, vaultId: string
 /**
  * What to do with a word that did not open. `damaged` and `cannot_open` never get better, so it leaves the inbox and the
  * next ones have room. Everything else may work later, for example after an update of the app.
+ *
+ * `removed`: the extension is no longer in the list of devices. Then nothing that does not open may stay, or a stolen
+ * extension could fill the inbox for good. `no_crypto` says something about this device and not about the word.
  */
-export const dropsWord = (e: unknown) => e instanceof BoxError && (e.code === "damaged" || e.code === "cannot_open");
+export const dropsWord = (e: unknown, removed: boolean) =>
+  e instanceof BoxError && (e.code === "damaged" || e.code === "cannot_open" || (removed && (e.code === "newer_box" || e.code === "too_large")));

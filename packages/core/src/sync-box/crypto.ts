@@ -29,8 +29,10 @@ export interface BoxCrypto {
  * - `damaged`: not a box, or opened but not what was expected
  * - `too_large`
  * - `update_app`: opened, and made by a newer version of the app. Stop syncing and ask for an update
- * - `newer_box`: says it is from a newer version, but that is written outside the lock, so anyone can write it there.
- *   Skip this one, try it again after an update of the app, and go on with the rest. Never delete or tidy it
+ * - `newer_box`: says it is from a newer version, but it need not be true. The number was outside the lock, where anyone
+ *   can write it, or it is a word, and whoever steals an extension can lock those. Skip this one and go on with the rest.
+ *   Save its id: the next list starts after it, and it has to be tried again after an update of the app. Never tidy it.
+ *   It is deleted only when it is a word and its extension was removed (`dropsWord`)
  */
 export type BoxProblem = "no_crypto" | "invalid" | "wrong_code" | "cannot_open" | "damaged" | "too_large" | "update_app" | "newer_box";
 

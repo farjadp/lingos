@@ -13,10 +13,18 @@ export const VAULT_HEADER = "x-lingos-vault";
 export const INVITE_MINUTES = 10;
 /** A list of packages holds at most this many. */
 export const LIST_LIMIT = 200;
-/** Connected at the same time. A recovery code always works: with a full list the device not seen for longest leaves. */
+/**
+ * Connected at the same time. A recovery code always works: with a full list, the device leaves whose last day here is
+ * the longest ago, and of those the newest. So somebody who filled the list loses one of their own first. A list that
+ * was full is a reason to suggest `/restart` afterwards.
+ */
 export const MAX_DEVICES = 50;
 /** Words in the inbox, all extensions together. More are refused until a device has read some. */
 export const MAX_WAITING_WORDS = 500;
+/** Of these, one extension may have this many, so that a stolen one leaves room for the others. */
+export const MAX_WORDS_EACH = 100;
+/** Open connection codes of one device. */
+export const MAX_INVITES = 20;
 export const WORDS_LIMIT = 100;
 /** The server forgets a file when no part has arrived for this long and some are missing. The device then starts again. */
 export const UNFINISHED_DAYS = 7;
@@ -46,7 +54,17 @@ export const ROUTES = [
    */
   { method: "DELETE", path: "/devices/:id", access: "full" },
   { method: "PUT", path: "/recovery", access: "full" },
-  /** Sends a `newVault`, saved on the device first. The old token stops, the answer has a new one. An old recovery code is refused. */
+  /**
+   * Sends a `newVault`, saved on the device first. The old token stops, the answer has a new one. The old recovery code
+   * is refused. When the answer gets lost, in this order:
+   *
+   * 1. `/recover` with the new code. If it works, the restart had worked. Then remove the row of the device this one was
+   *    before, which nobody can use any more.
+   * 2. Only when that says `not_allowed`: `/restart` again, with the old token and the same saved `newVault`.
+   *
+   * With any other answer, wait and begin again at 1. Never delete the saved key before one of the two has worked: the
+   * server may already belong to it.
+   */
   { method: "POST", path: "/restart", access: "full" },
   { method: "DELETE", path: "/data", access: "full" },
   /** ?after=<seq>. Look at `startsOver` with each answer. */
@@ -64,6 +82,7 @@ export const ROUTES = [
   { method: "PUT", path: "/files/:id/:part", access: "full" },
   /** ?after=<seq>, so that a word that has to wait does not hold up the next ones. */
   { method: "GET", path: "/words", access: "full" },
+  /** After the package with its card is stored, or when `dropsWord` says so. */
   { method: "DELETE", path: "/words/:id", access: "full" },
   /** The only thing an extension can do, besides disconnecting itself. */
   { method: "POST", path: "/words", access: "words" },
@@ -121,9 +140,11 @@ export const Requests = {
 /** What the server answers. A device reads answers only through these. */
 export const Answers = {
   status: z.object({ app: z.literal("lingos"), api: z.number().int().positive(), state: z.enum(["no_code", "new", "ready"]) }),
-  claim: z.object({ token: hash }),
-  recover: z.object({ token: hash, vaultId, recoveryBody: lockedKey }),
-  connect: z.object({ token: hash, vaultId, role: z.enum(["full", "words"]), body: lockedKey }),
+  /** A `recoveryVersion` here, and in `recover`, `connect`, `recovery` and `restart`, becomes the one the device knows. */
+  claim: z.object({ token: hash, recoveryVersion: whole }),
+  recover: z.object({ token: hash, vaultId, recoveryBody: lockedKey, recoveryVersion: whole }),
+  connect: z.object({ token: hash, vaultId, role: z.enum(["full", "words"]), body: lockedKey, recoveryVersion: whole }),
+  /** Here and in `removed`, only compare `recoveryVersion` with `newCodeNeeded`. Never save it. */
   me: z.object({ deviceId: id, devices, usedBytes: whole, maxBytes: whole, packages: whole, recoveryVersion: whole }),
   /** Only with the error `already_used`, for whoever has the code: it says which device was faster. */
   used: z.object({ error: z.literal("already_used"), by: name }),
@@ -132,7 +153,8 @@ export const Answers = {
   recovery: z.object({ recoveryVersion: whole }),
   restart: z.object({ token: hash, recoveryVersion: whole }),
   /** `last` is the highest number ever given, also when that package is gone. */
-  packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT).refine(rising((p: { seq: number }) => p.seq)), more: z.boolean(), last: whole }),
+  packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT).refine(rising((p: { seq: number }) => p.seq)), more: z.boolean(), last: whole })
+    .refine((p) => p.last >= (p.items.at(-1)?.seq ?? 0)),
   /** `stored` is false when the id was there before. Then the server kept what it had, and this body went nowhere. */
   sent: z.object({ seq: whole, stored: z.boolean() }),
   /** For `GET /files/:id` and after each part. The file is complete when `missing` is empty. */
@@ -163,9 +185,20 @@ export function readReplaces(text: string | null): number[] | undefined {
 /**
  * The server knows less than this device has already seen: it was emptied or an old state came back. The device then
  * reads from zero and sends all its records again. Otherwise it would skip everything up to the number it remembers.
+ *
+ * `before` is when this device last did so. At most once a day, or a server that answers wrongly would make it send
+ * everything again and again. Until then it goes on as usual.
  */
-export const startsOver = (seen: number, last: number) => last < seen;
-/** After a removal: somebody else has made a new recovery code since this device last knew, perhaps the removed one. */
+export const startsOver = (seen: number, last: number, before: Date | undefined, now: Date) =>
+  last < seen && (!before || Math.abs(now.getTime() - before.getTime()) >= 86_400_000);
+/**
+ * Compare with every `/me` and after every removal, and warn at once: somebody else has made a new recovery code, so the
+ * one on paper no longer works. It may have been a thief.
+ *
+ * `known` is the version of the code this person last made, used or confirmed on this device. It never comes from `/me`:
+ * a thief who changes the code before the settings are opened would then go unnoticed. It changes only with the answers
+ * named at `claim`, or when the person says that the new code is theirs.
+ */
 export const newCodeNeeded = (known: number, now: number) => now !== known;
 
 /**

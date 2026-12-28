@@ -4,7 +4,7 @@ import {
   ROUTES, Requests, WORDS_LIMIT, cardOfWord, checkVectors, connectLink, dropsWord, errorOf, fileContent, findRoute, fromBase64url, inviteId, lockFilePart, lockPackage,
   lockRecovery, lockWord, maxBody, mayUse, mediaData, newCode, newCodeNeeded, newDataKey, newId, newInvite, newToken, newVault, newVaultId, nextDay, openFile, openInvite,
   openPackage, openRecovery, openWord, openWordsKey, prepareFile, readAfter, readCode, readLink, readReplaces, readServer, recoveryProof, splitRecords, startsOver,
-  storageOf, storedHash, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type Bytes, type CodeKind, type DataKey,
+  storageOf, storedHash, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type Bytes, type CodeKind, type DataKey, type WordsKey,
 } from "./index";
 import { richLines } from "../cardtext";
 import { VECTORS } from "./vectors";
@@ -271,6 +271,18 @@ describe("a claim and a restart (finding 5)", () => {
   });
 });
 
+describe("a word that says it is from a newer version", () => {
+  it("is skipped, and never stops all syncing as a package may", async () => {
+    const wordsKey = crypto.random(32) as unknown as WordsKey, iv = crypto.random(12), text = utf8('{"v":2,"word":{}}');
+    const box = async (by: Bytes, what: string) => Uint8Array.from([1, ...iv, ...(await crypto.encrypt(by, iv, text, utf8(`lingos/1/${what}/${vault}/x`)))]);
+    const word = toBase64url(await box(wordsKey, "word"));
+    expect(await problem(() => openWord(crypto, wordsKey, vault, "x", word))).toBe("newer_box");
+    // Only a full device can make a package, so there it is true.
+    const real = await box(key, "package");
+    expect(await problem(() => openPackage(crypto, key, vault, "x", real))).toBe("update_app");
+  });
+});
+
 describe("a word becomes a card (finding 7)", () => {
   const word = { headword: "to follow up", fa: "پیگیری کردن", example: "I'll follow up.", addedAt: "1999-01-01T00:00:00.000Z" }, invite = VECTORS.wordsInviteHash;
   const now = new Date("2026-12-28T10:00:00.000Z");
@@ -293,6 +305,15 @@ describe("a word becomes a card (finding 7)", () => {
       expect([line.item, line.runs, more]).toEqual([undefined, [{ text: plain, marks: [] }], []]);
     }
     expect((await cardOfWord(crypto, invite, "w", { ...word, fa: "", example: undefined }, "d", now))).toMatchObject({ front: word.headword });
+  });
+  it("never without a character that can be seen", async () => {
+    for (const none of ["", " ", "\u200b", "\u2060\u00ad", "\u3164", "\u200c\ufe0f", "\u2800", "\ufeff", "\udb40\udc41"]) {
+      expect(NewWord.safeParse({ ...word, headword: none }).success, JSON.stringify(none)).toBe(false);
+      expect(await cardOfWord(crypto, invite, "w", { ...word, fa: none, example: none }, "d", now)).toEqual({ ...(await cardOfWord(crypto, invite, "w", { ...word, fa: "", example: undefined }, "d", now)) });
+    }
+    // Visible only because of its marks.
+    expect(await problem(() => cardOfWord(crypto, invite, "w", { ...word, headword: "**\u200b**" }, "d"))).toBe("damaged");
+    for (const fine of ["a", "می\u200cروم", "?", "\u2764\ufe0f", "\ud83d\ude00"]) expect(NewWord.safeParse({ ...word, headword: fine }).success, fine).toBe(true);
   });
   it("never from hidden direction marks or a wrong place, but the half-space of Persian is fine", async () => {
     for (const mark of ["\u202e", "\u2066", "\u200f", "\u061c", "\u0085"]) {
@@ -361,7 +382,7 @@ describe("the contract", () => {
     const { invite } = await newInvite(crypto, key, vault, "words");
     expect(Requests.invite.safeParse({ ...invite, role: "full" }).success).toBe(false);
     expect(Requests.invite.safeParse({ ...invite, wordsKey: undefined }).success).toBe(false);
-    expect(Answers.claim.safeParse({ token: newToken(crypto) }).success).toBe(true);
+    expect(Answers.claim.safeParse({ token: newToken(crypto), recoveryVersion: 1 }).success).toBe(true);
     expect(Answers.status.safeParse({ app: "other", api: 1, state: "new" }).success).toBe(false);
   });
   it("says whether a package was stored now or was there before (finding 2)", () => {
@@ -373,6 +394,19 @@ describe("the contract", () => {
     expect(Answers.removed.safeParse({ devices: [row], recoveryVersion: 2 }).success).toBe(true);
     expect(Answers.removed.safeParse({ devices: [row] }).success).toBe(false);
     expect([newCodeNeeded(1, 1), newCodeNeeded(1, 2)]).toEqual([false, true]);
+  });
+  it("warns of a thief who changed the recovery code before the owner opens the settings", () => {
+    const token = newToken(crypto), me = (recoveryVersion: number) => Answers.me.parse({ deviceId: "d", devices: [], usedBytes: 0, maxBytes: 1, packages: 0, recoveryVersion });
+    let known = Answers.claim.parse({ token, recoveryVersion: 1 }).recoveryVersion;
+    // The thief was here first, so the first /me already has the thief's number. It warns, and goes on warning.
+    for (let i = 0; i < 2; i++) expect(newCodeNeeded(known, me(2).recoveryVersion)).toBe(true);
+    known = Answers.recovery.parse({ recoveryVersion: 3 }).recoveryVersion;
+    expect(newCodeNeeded(known, me(3).recoveryVersion)).toBe(false);
+    // Every answer that sets the number has it. Without it a device could only take it from /me.
+    const body = VECTORS.recoveryBody;
+    expect(Answers.claim.safeParse({ token }).success).toBe(false);
+    expect(Answers.recover.safeParse({ token, vaultId: vault, recoveryBody: body }).success).toBe(false);
+    expect(Answers.connect.safeParse({ token, vaultId: vault, role: "full", body }).success).toBe(false);
   });
   it("gives a new token after a restart (finding 4)", () => {
     expect(Answers.restart.safeParse({ token: newToken(crypto), recoveryVersion: 2 }).success).toBe(true);
@@ -386,11 +420,17 @@ describe("the contract", () => {
     expect(page(Array.from({ length: WORDS_LIMIT + 1 }, (_, i) => item(i + 1)))).toBe(false);
     expect([readAfter(null), readAfter("7"), readAfter("-1"), readAfter("x"), readAfter("")]).toEqual([0, 7, undefined, undefined, undefined]);
     const reasons: BoxProblem[] = ["damaged", "cannot_open", "update_app", "newer_box", "no_crypto", "invalid", "too_large", "wrong_code"];
-    expect(reasons.filter((c) => dropsWord(new BoxError(c)))).toEqual(["damaged", "cannot_open"]);
-    expect(dropsWord(new Error("network"))).toBe(false);
+    expect(reasons.filter((c) => dropsWord(new BoxError(c), false))).toEqual(["damaged", "cannot_open"]);
+    // Of a removed extension nothing stays that does not open, or it would fill the inbox for good.
+    expect(reasons.filter((c) => dropsWord(new BoxError(c), true))).toEqual(["damaged", "cannot_open", "newer_box", "too_large"]);
+    expect([false, true].map((removed) => dropsWord(new Error("network"), removed))).toEqual([false, false]);
   });
   it("notices a server that lost what this device has already seen (finding 8)", () => {
-    expect([startsOver(5, 5), startsOver(5, 9), startsOver(0, 0), startsOver(5, 4), startsOver(5, 0)]).toEqual([false, false, false, true, true]);
+    const now = new Date("2026-12-28T10:00:00Z"), ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+    expect([[5, 5], [5, 9], [0, 0], [5, 4], [5, 0]].map(([seen, last]) => startsOver(seen, last, undefined, now))).toEqual([false, false, false, true, true]);
+    // At most once a day, also when the clock of the device was wrong before.
+    expect([startsOver(5, 0, ago(1), now), startsOver(5, 0, ago(24), now), startsOver(5, 0, ago(-9999), now), startsOver(5, 5, ago(24), now)]).toEqual([false, true, true, false]);
+    expect(Answers.packages.safeParse({ items: [{ seq: 7, id: "p", bytes: 1 }], more: false, last: 6 }).success).toBe(false);
     expect(Answers.packages.safeParse({ items: [], more: false, last: 0 }).success).toBe(true);
     expect(Answers.packages.safeParse({ items: [], more: false }).success).toBe(false);
   });
