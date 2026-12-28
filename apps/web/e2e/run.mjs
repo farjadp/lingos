@@ -21,7 +21,7 @@ try {
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
     // The tests make no sound. The browser flag does not cover the computer's own reading voice.
-    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
+    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; delete window.showSaveFilePicker; });
     ctx.setDefaultTimeout(8000);
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
@@ -29,6 +29,8 @@ try {
     return p;
   };
   const shot = (p, name) => shots && p.waitForTimeout(700).then(() => p.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }));
+  /** The learner screens ask in the page. */
+  const yes = (p, name = "حذف کن") => p.getByRole("alertdialog").getByRole("button", { name, exact: true }).click();
   const wide = (p) => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
   // ---------- Admin ----------
@@ -284,6 +286,7 @@ try {
   await p.goto(`${B}/practice`);
   await p.locator(".fold-head", { hasText: "smaller budget" }).click();
   await p.locator(".fold", { hasText: "smaller budget" }).getByText("حذف", { exact: true }).click();
+  await yes(p);
   await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   const b = await open();
   await b.goto(`${B}/admin/login`);
@@ -408,6 +411,7 @@ try {
   await p.locator(".fold", { hasText: "محدودهٔ پروژه" }).waitFor();
   await p.locator(".fold-head", { hasText: "scope" }).click();
   await p.locator(".fold-body").getByText("حذف", { exact: true }).click();
+  await yes(p);
   await p.waitForFunction(() => document.querySelectorAll(".fold").length === 2);
   ok("own words can be changed and deleted, with their card", (await count("cards")) === withCard - 1);
 
@@ -495,6 +499,7 @@ try {
   for (const c of made) {
     await p.fill("#q", c.id === made[0].id ? "changed" : "iron out");
     await p.locator(".list > li .danger").first().click();
+    await yes(p);
     await p.waitForFunction(() => document.querySelectorAll(".list > li").length === 0);
   }
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
@@ -554,6 +559,7 @@ try {
   await p.waitForSelector(".list .item");
   ok("search reads the words, and the list shows as a list", (await p.locator(".list .item").count()) === 2 && (await p.locator(".list .m-hg").innerText()) === "Friday");
   await p.locator(".list > li", { has: p.locator(".item") }).locator(".danger").click();
+  await yes(p);
   await p.waitForFunction(() => !document.querySelector(".list .item"));
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
   ok("sounds go with their card", (await count("media")) === 0);
@@ -630,17 +636,20 @@ try {
   await p.goto(`${B}/settings`);
   await p.waitForSelector("text=گرفتن فایل پشتیبان");
   const [bk] = await Promise.all([p.waitForEvent("download"), p.click("text=گرفتن فایل پشتیبان")]);
+  await yes(p, "بله، آنجاست");
   const back = path.join(tmp, "backup.json");
   await bk.saveAs(back);
   const text = readFileSync(back, "utf8");
   const d = JSON.parse(text);
   ok("backup has chats and no access key", d.version === 4 && d.data.messages.length === 3 && !text.includes(KEY));
   await p.click("text=پاک کردن دادهٔ این مرورگر");
+  await yes(p, "پاک کن");
   await p.waitForSelector("text=همه چیز از این مرورگر پاک شد");
   await p.reload();
   await p.waitForSelector("text=۰ کارت");
   ok("wipe stays empty after a reload", true);
   await p.setInputFiles("input[type=file]", back);
+  await yes(p, "جایگزین کن");
   await p.waitForSelector("text=بازیابی انجام شد");
   ok("restore brings everything back", (await count("cards")) === d.data.cards.length && (await count("messages")) === 3);
   writeFileSync(back, '{"x":1}');
