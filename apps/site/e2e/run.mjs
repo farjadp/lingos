@@ -1,5 +1,5 @@
-// Checks the finished site in a real browser, before and after the release. It builds the site itself, twice, so
-// apps/site/out ends as the unreleased version with no domain. First, from the root:
+// Checks the finished site in a real browser, before and after the release, at the root and under a path such as /lingos.
+// It builds the site itself, so apps/site/out ends as the unreleased version with no address. First, from the root:
 //   npm run build && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
 // Usage: npm run e2e -w apps/site [-- --shots=folder]
 import { execFileSync } from "node:child_process";
@@ -12,12 +12,15 @@ const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
 const cwd = path.join(import.meta.dirname, "..");
 const PORT = Number(process.env.E2E_PORT ?? 4191);
-const B = `http://127.0.0.1:${PORT}`;
+const ORIGIN = `http://127.0.0.1:${PORT}`;
+const SITE = "https://example.github.io/lingos";
+/** The address under test. */
+let B = `${ORIGIN}/`;
 const APP = "https://app.example.com/";
 const read = (file) => readFileSync(path.join(cwd, "out", file), "utf8");
 
 function build(env) {
-  const all = { ...process.env, SITE_URL: "", LINGOS_CONTACT_EMAIL: "", LINGOS_WEB_APP_URL: "", ...env };
+  const all = { ...process.env, SITE_URL: "", SITE_LISTED: "", LINGOS_CONTACT_EMAIL: "", LINGOS_WEB_APP_URL: "", ASHAVID_URL: "", ...env };
   for (const task of ["build", "assemble"]) execFileSync("npm", ["run", task], { cwd, env: all, stdio: ["ignore", "ignore", "inherit"] });
 }
 
@@ -53,6 +56,46 @@ async function layout(state) {
     const [ask, h1] = await p.evaluate(() => [".ask", "h1"].map((s) => getComputedStyle(document.querySelector(s)).direction));
     ok(`${state}, ${width}px: English runs left to right, Persian right to left`, ask === "ltr" && h1 === "rtl");
     await shot(p, `${state}-${width}`);
+    await p.context().close();
+  }
+}
+
+/** Every file loads, and each footer link and the 404 page lead somewhere real. */
+async function links(state) {
+  const p = await open({ viewport: { width: 390, height: 844 } });
+  const lost = [];
+  p.on("response", (r) => r.status() >= 400 && lost.push(r.url()));
+  for (const [link, title] of [["حریم خصوصی", "حریم خصوصی"], ["پشتیبانی و تماس", "پشتیبانی"], ["Privacy", "Privacy policy"], ["Support", "Support"]]) {
+    await p.goto(B, { waitUntil: "networkidle" });
+    await p.locator("footer").getByRole("link", { name: link, exact: true }).click();
+    await p.waitForLoadState("networkidle");
+    ok(`${state}: the footer opens ${title}`, (await p.locator("h1").innerText()) === title && p.url().startsWith(B));
+  }
+  ok(`${state}: every file is found ${lost}`, !lost.length);
+  const missing = await p.goto(`${B}nothing-here`);
+  ok(`${state}: an unknown address says so`, missing.status() === 404 && (await p.locator("h1").innerText()) === "این صفحه پیدا نشد.");
+  ok(`${state}: the 404 page has its logo`, await p.locator("img").evaluate((e) => e.naturalWidth > 0));
+  await shot(p, `${state}-404`);
+  await p.click("text=صفحهٔ اول");
+  await p.waitForSelector(".ask");
+  ok(`${state}: and leads home`, p.url() === B);
+  await p.context().close();
+}
+
+async function doubleClick() {
+  // At this width a short answer puts the next link where submit was, and a long one puts the sample button there.
+  const LONG = "We found two issues in testing last week and the team needs more time. ".repeat(3);
+  for (const [kind, text] of [["short", "One more week, please."], ["long", LONG]]) {
+    const p = await open({ viewport: { width: 768, height: 844 }, reducedMotion: "reduce" });
+    await p.goto(`${B}#try`);
+    await p.fill("#answer", text);
+    await p.dblclick("text=ثبت پاسخ", { delay: 40 });
+    await p.waitForSelector(".result-title");
+    await p.waitForTimeout(100);
+    ok(`a double click on submit presses nothing after a ${kind} answer`, !(await p.locator("body").innerText()).includes("October 14") && p.url().endsWith("#try"));
+    await p.waitForTimeout(600);
+    await p.click("text=نمونه را نشان بده");
+    ok("a later click opens the sample", (await p.locator("body").innerText()).includes("October 14"));
     await p.context().close();
   }
 }
@@ -102,11 +145,13 @@ async function exercise() {
 
   const kept = await p.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state, await indexedDB.databases(), await caches.keys()]));
   ok("the answer is not stored or put in the address", !kept.includes("one more week") && kept.startsWith('[{},{},""'));
+  // Clicks in the first half second after submitting are taken as part of a double click.
+  await p.waitForTimeout(600);
   await p.click("text=از اول");
   await p.waitForFunction(() => document.activeElement.id === "answer");
   ok("starting again clears everything", (await p.inputValue("#answer")) === "" && !(await p.locator("#hint .hint").count()));
   ok(`the exercise makes no request ${requests}`, !requests.length);
-  ok("the browser blocks connections from the page", await p.evaluate(() => fetch("/robots.txt").then(() => false, () => true)));
+  ok("the browser blocks connections from the page", await p.evaluate(() => fetch("robots.txt").then(() => false, () => true)));
   errors.splice(0, errors.length, ...errors.filter((e) => !/robots\.txt|Content Security Policy|Fetch API/.test(e)));
   await p.context().close();
 }
@@ -158,42 +203,47 @@ async function preferences() {
 
 let server;
 try {
-  build({ SITE_URL: "https://example.com", LINGOS_CONTACT_EMAIL: "test@example.com", LINGOS_WEB_APP_URL: APP });
-  server = await serve(PORT);
+  const released = { SITE_URL: SITE, LINGOS_CONTACT_EMAIL: "test@example.com", LINGOS_WEB_APP_URL: APP, ASHAVID_URL: "https://ashavid.example.com/" };
+  build({ ...released, SITE_LISTED: "true" });
+  server = await serve(PORT, "/lingos");
+  B = `${ORIGIN}/lingos/`;
   await layout("after");
   // Only the markup a visitor gets, without the framework's own data.
   const page = (file) => read(file).replace(/<script\b[\s\S]*?<\/script>/g, "");
   const after = page("index.html");
   ok("after: the web app opens from the header, the first section and the last", after.split(`href="${APP}"`).length === 4);
-  ok("after: nothing says it is unreleased", !/هنوز منتشر نشده|هنوز در دسترس/.test(after));
-  ok("after: the page may be listed and has its own address", !after.includes("noindex") && after.includes('<link rel="canonical" href="https://example.com/"/>') && after.includes("https://example.com/og.png"));
-  ok("after: the sitemap has five pages", read("sitemap.xml").split("<loc>").length === 6);
+  ok("after: nothing says it is unreleased", !/هنوز منتشر نشده|هنوز نشانی عمومی/.test(after));
+  ok("after: the page may be listed and has its own address", !after.includes("noindex") && after.includes(`<link rel="canonical" href="${SITE}/"/>`) && after.includes(`${SITE}/og.png`));
+  ok("after: the sitemap has five pages under the path", read("sitemap.xml").split(`<loc>${SITE}/`).length === 6);
+  ok("after: AshaVid is a link when it has an address", after.includes('href="https://ashavid.example.com/"'));
   const privacy = page("privacy/index.html");
-  ok("after: privacy knows its address and its English twin", privacy.includes('canonical" href="https://example.com/privacy/"') && privacy.includes("https://example.com/privacy/en/") && !privacy.includes("noindex"));
+  ok("after: privacy knows its address and its English twin", privacy.includes(`canonical" href="${SITE}/privacy/"`) && privacy.includes(`${SITE}/privacy/en/`) && !privacy.includes("noindex"));
+  await links("after");
+
+  const FILES = ["index.html", "404.html", "privacy/index.html", "privacy/en/index.html", "support/index.html", "support/en/index.html"];
+  /** One tag on each page: none lets a search engine in, and two is a mistake. */
+  const hidden = () => FILES.every((f) => page(f).split(/<meta name="robots" content="noindex/).length === 2);
+  ok("after: only the 404 page is hidden", FILES.filter((f) => page(f).includes("noindex")).join() === "404.html");
+  build(released);
+  ok("a published address stays hidden from search until it is listed", hidden() && !read("sitemap.xml").includes("<loc>"));
 
   build({});
+  server.close();
+  server = await serve(PORT);
+  B = `${ORIGIN}/`;
   await layout("before");
   const before = page("index.html");
   ok("before: no link to the app", !before.includes(APP) && before.includes("هنوز منتشر نشده."));
-  ok("before: every page asks search engines to stay away", ["index.html", "404.html", "privacy/index.html", "privacy/en/index.html", "support/index.html", "support/en/index.html"].every((f) => page(f).includes("noindex")));
+  ok("before: every page asks search engines to stay away, once", hidden());
+  ok("before: the first section says it is not released", /class="wrap hero"[\s\S]*?هنوز منتشر نشده[\s\S]*?<\/section>/.test(before.split('id="try"')[0] + "</section>"));
+  ok("before: AshaVid has no link", before.includes("AshaVid") && !/<a [^>]*><span[^>]*>AshaVid/.test(before));
   ok("before: the sitemap is empty", !read("sitemap.xml").includes("<loc>"));
-  ok("no price and no unbuilt product", !/رایگان|\bfree\b|اپل واچ|افزونه|Apple Watch|extension/i.test(before.replace(/<[^>]*>/g, " ")));
+  ok("no promise of sync, accounts or other apps", !/همگام|حساب کاربری|یک حساب|اپل واچ|افزونه|Apple Watch|extension|\bsync\b/i.test(before.replace(/<[^>]*>/g, " ")));
   await exercise();
+  await doubleClick();
   await microphone();
   await preferences();
-
-  const p = await open({ viewport: { width: 390, height: 844 } });
-  for (const [link, title] of [["حریم خصوصی", "حریم خصوصی"], ["پشتیبانی و تماس", "پشتیبانی"], ["Privacy", "Privacy policy"], ["Support", "Support"]]) {
-    await p.goto(B);
-    await p.locator("footer").getByRole("link", { name: link, exact: true }).click();
-    ok(`the footer opens ${title}`, (await p.locator("h1").innerText()) === title);
-  }
-  const missing = await p.goto(`${B}/nothing-here`);
-  ok("an unknown address says so", missing.status() === 404 && (await p.locator("h1").innerText()) === "این صفحه پیدا نشد.");
-  await shot(p, "404");
-  await p.click("text=صفحهٔ اول");
-  await p.waitForSelector(".ask");
-  ok("and leads home", new URL(p.url()).pathname === "/");
+  await links("before");
   ok(`no errors in the browser ${errors.join(" | ")}`, !errors.length);
 } finally {
   await br.close();
