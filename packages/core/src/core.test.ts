@@ -68,6 +68,12 @@ describe("scheduler", () => {
         expect(r.event).toMatchObject({ before: c.fsrs, reviewedAt: right.toISOString() });
       }
     });
+    it("two minutes are enough, when midnight in UTC lies between", () => {
+      const c = reviewCard(card(), 4, "e", new Date("2026-01-06T00:01:00Z")).card;
+      const now = new Date("2026-01-05T23:59:00Z");
+      expect(previewIntervals(c, now)).toHaveLength(4);
+      expect(reviewCard(c, 3, "x", now).card.fsrs.elapsed_days).toBe(0);
+    });
     it("counts as no time since the last review", () => {
       const c = early(3, 2);
       const sameTime = { ...c, fsrs: { ...c.fsrs, last_review: right.toISOString() } };
@@ -138,6 +144,43 @@ describe("sync", () => {
     const first = planSync(DEFAULT_CONTENT, empty);
     const content = { ...DEFAULT_CONTENT, situation: [{ ...DEFAULT_CONTENT.situation[0], transfers: [] }, ...DEFAULT_CONTENT.situation.slice(1)] };
     expect(planSync(content, { ...empty, ...first }).removeExercises).toEqual(["sit-launch-date:t1"]);
+  });
+});
+
+describe("ready-made cards that leave the content", () => {
+  const first = planSync(DEFAULT_CONTENT, empty);
+  const [c, ...rest] = first.cards;
+  const none = { situation: [], deck: [] };
+  const own = { id: "own", name: "خودم", createdAt: c.createdAt };
+  const media = [{ id: "p1", side: "front" as const }];
+  it.each<[string, Partial<Card>]>([
+    ["new text", { front: "متن من", edited: true }],
+    ["another deck", { deckId: "own", edited: true }],
+    ["another deck, with no mark", { deckId: "own" }],
+    ["a picture", { media, edited: true }],
+    ["a picture, with no mark", { media }],
+    ["tags, with no mark", { tags: ["کار"] }],
+  ])("stay with their deck after the learner's change: %s", (_, change) => {
+    const mine = { ...c, ...change };
+    const p = planSync(none, { ...empty, ...first, decks: [...first.decks, own], cards: [mine, ...rest] });
+    expect(p.removeCards).not.toContain(c.id);
+    expect(p.removeCards).toHaveLength(rest.length);
+    expect(p.removeDecks).not.toContain(mine.deckId);
+  });
+  it("go when nothing was changed", () => {
+    const p = planSync(none, { ...empty, ...first });
+    expect([p.removeCards.length, p.removeDecks]).toEqual([first.cards.length, first.decks.map((d) => d.id)]);
+  });
+  it("a moved card stays when its ready-made deck was deleted", () => {
+    const p = planSync(DEFAULT_CONTENT, { ...empty, decks: [own], cards: [{ ...c, deckId: "own", edited: true }], hidden: [c.deckId] });
+    expect([p.removeCards, p.removeDecks]).toEqual([[], []]);
+  });
+  it("add only: fills what is missing, and leaves every row that is there", () => {
+    const kept = { ...first.situations[0], text: "متن صاحب سرور" };
+    const p = planSync(DEFAULT_CONTENT, { ...empty, situations: [kept, { ...kept, id: "sit-owner" }], addOnly: true });
+    expect(p.situations.map((x) => x.id)).toEqual(first.situations.slice(1).map((x) => x.id));
+    expect(p.exercises.some((e) => e.situationId === kept.id)).toBe(false);
+    expect(p.removeSituations).toEqual([]);
   });
 });
 

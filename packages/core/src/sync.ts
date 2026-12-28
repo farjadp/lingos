@@ -32,7 +32,13 @@ export interface LocalSnapshot {
   hidden: string[];
   /** Situations that have at least one saved answer. */
   answered: string[];
+  /** Fill in what is missing and leave every row that is there. */
+  addOnly?: boolean;
 }
+
+/** Older rows have no `edited` mark, so the place of the card and its extras count too. */
+const isChanged = (c: Card) =>
+  !!c.edited || !c.id.startsWith(`${c.deckId}:`) || !!c.media?.length || !!c.tags?.length;
 
 export interface SyncPlan {
   situations: Situation[];
@@ -48,7 +54,7 @@ export interface SyncPlan {
 /**
  * Turn published content into rows to save on the device. It never touches
  * answers, reviews, or card schedules, and never brings back deleted items.
- * Content the admin took down is removed only if the learner never used it.
+ * Content the admin took down is removed only if the learner never used or changed it.
  */
 export function planSync(
   content: Pick<ContentBundle, "situation" | "deck">,
@@ -107,6 +113,16 @@ export function planSync(
     }
   }
 
+  if (local.addOnly)
+    return {
+      ...plan,
+      situations: plan.situations.filter((s) => !situations.has(s.id)),
+      exercises: plan.exercises.filter((e) => !situations.has(e.situationId)),
+      decks: plan.decks.filter((d) => !decks.has(d.id)),
+      cards: plan.cards.filter((c) => !cards.has(c.id)),
+      removeExercises: [],
+    };
+
   const live = new Set(plan.situations.map((s) => s.id));
   const answered = new Set(local.answered);
   for (const s of local.situations)
@@ -117,7 +133,7 @@ export function planSync(
   const liveCards = new Set(plan.cards.map((c) => c.id));
   const touched = new Set<string>();
   for (const c of local.cards)
-    if (c.source === "sample" && !liveCards.has(c.id) && c.fsrs.reps === 0) {
+    if (c.source === "sample" && !liveCards.has(c.id) && c.fsrs.reps === 0 && !isChanged(c)) {
       plan.removeCards.push(c.id);
       touched.add(c.deckId);
     }
