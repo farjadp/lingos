@@ -142,7 +142,8 @@ Skip this unless you need the web app away from home. It needs a server on the i
    }
    ```
 
-3. `sudo systemctl reload caddy`
+3. Add `LINGOS_PROXY_HOPS=1` to `apps/web/.env.local`. It says that one proxy, Caddy, is yours, so LingOS counts a visitor by the address Caddy saw and not by one the visitor made up. Leave it out without Caddy.
+4. Start both with the new settings: `docker compose up -d` in the `lingos` folder, then `sudo systemctl reload caddy`
 
 For the admin panel, make a tunnel from your own computer, then open http://localhost:3000/admin:
 
