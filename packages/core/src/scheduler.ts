@@ -34,6 +34,15 @@ const fromState = (s: FsrsState): FCard => ({
   last_review: s.last_review ? new Date(s.last_review) : undefined,
 });
 
+/**
+ * The card as the scheduler should see it at `now`. If the clock was corrected back, the last review can lie
+ * in the future, and the scheduler throws. No time has passed then. Every other card stays as it is.
+ */
+const at = (s: FsrsState, now: Date): FCard => {
+  const c = fromState(s);
+  return c.last_review && c.last_review > now ? { ...c, last_review: now } : c;
+};
+
 export function newFsrsState(now = new Date()): FsrsState {
   return toState(createEmptyCard(now));
 }
@@ -47,7 +56,7 @@ export const GRADES: { rating: Grade; label: string; fa: string }[] = [
 
 /** Next due date for each of the four choices, without saving anything. */
 export function previewIntervals(card: Card, now = new Date()) {
-  const p = engine.repeat(fromState(card.fsrs), now);
+  const p = engine.repeat(at(card.fsrs, now), now);
   return GRADES.map((g) => ({ ...g, due: p[g.rating].card.due }));
 }
 
@@ -58,7 +67,7 @@ export function reviewCard(
   eventId: string,
   now = new Date(),
 ): { card: Card; event: ReviewEvent } {
-  const after = toState(engine.next(fromState(card.fsrs), now, rating).card);
+  const after = toState(engine.next(at(card.fsrs, now), now, rating).card);
   return {
     card: { ...card, fsrs: after, due: after.due },
     event: {
