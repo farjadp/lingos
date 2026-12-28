@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
 import { KEY, PASSWORD, startServer } from "../../web/e2e/server.mjs";
+import { watch } from "../../web/e2e/watch.mjs";
 
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
@@ -23,7 +24,9 @@ await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const M = `http://127.0.0.1:${site.address().port}`;
 
 let failed = 0;
+const seen = watch(() => { console.log(log().slice(-1500)); stop(); });
 const ok = (name, cond) => {
+  seen(name);
   console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
   if (!cond) failed++;
 };
