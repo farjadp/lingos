@@ -504,7 +504,9 @@ try {
   await (await dl).saveAs(file);
   await see("فایل پشتیبان ساخته شد");
   const text = readFileSync(file, "utf8");
-  ok("backup has no key and no address", !text.includes(KEY) && !text.includes(String(SERVER_PORT)));
+  // The key and address that are saved at this moment, not only a part of them: a card id can hold the digits of the port.
+  const home = JSON.parse(await p.evaluate(() => localStorage.getItem("lingos-connection")));
+  ok("backup has no key and no address", home.key === KEY && home.address === SERVER && !text.includes(KEY) && !text.includes(new URL(SERVER).host));
   const w = await (await br.newContext({ acceptDownloads: true })).newPage();
   w.setDefaultTimeout(8000);
   w.on("dialog", (x) => x.accept());
@@ -558,6 +560,82 @@ try {
     if (wide.length) bad.push(`${u}(${wide})`);
   }
   ok(`nothing is cut at the sides ${bad.join(" ")}`, bad.length === 0);
+
+  // ---------- An update of the app, then a clock that is corrected ----------
+  {
+    const cx = await br.newContext({ viewport: { width: 390, height: 844 } });
+    cx.setDefaultTimeout(8000);
+    const u = await cx.newPage();
+    u.on("pageerror", (e) => errs.push(`${u.url()} ${e.message}`));
+    const button = (t) => u.getByRole("button", { name: t }).filter({ visible: true }).first();
+    const rows = () => u.evaluate(() => Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem("lingos-mobile")))
+      .map(([t, l]) => [t, Object.values(l).map((r) => JSON.parse(r))])));
+    await u.goto(`${M}/review`);
+    await button("پاسخ را نشان بده").waitFor();
+    const fresh = await rows();
+    // The phone as an older version left it: one text was different, one situation did not exist, one is hidden by the learner.
+    const [changed, added, hidden] = fresh.situations.map((x) => x.id);
+    await u.evaluate(({ changed, added, hidden }) => {
+      const all = JSON.parse(localStorage.getItem("lingos-mobile"));
+      const edit = (t, id, fn) => { const r = JSON.parse(all[t][id]); fn(r); all[t][id] = JSON.stringify(r); };
+      edit("cache", "content", (c) => {
+        c.value.situation = c.value.situation.filter((x) => x.id !== added);
+        c.value.situation.find((x) => x.id === changed).text = "متن قدیمی";
+      });
+      edit("situations", changed, (x) => { x.text = "متن قدیمی"; });
+      for (const id of [added, hidden]) delete all.situations[id];
+      all.meta = { ...all.meta, hidden: JSON.stringify({ key: "hidden", value: [hidden] }) };
+      localStorage.setItem("lingos-mobile", JSON.stringify(all));
+    }, { changed, added, hidden });
+    await u.reload();
+    await button("پاسخ را نشان بده").waitFor();
+    await u.waitForTimeout(300);
+    const after = await rows();
+    ok("an update of the app brings its newer content, with no server", after.situations.find((x) => x.id === changed).text === fresh.situations[0].text
+      && after.situations.some((x) => x.id === added));
+    ok("the update does not bring back what the learner removed", !after.situations.some((x) => x.id === hidden));
+
+    // The clock is three days early. A card is forgotten, comes back after two minutes and is open when the clock is corrected.
+    const right = Date.now();
+    const early = right + 3 * 86_400_000;
+    // Only the date moves. Buttons ignore taps until some time has passed, so the clock must keep going.
+    const clock = (at) => u.evaluate((ms) => {
+      const Real = (window.RealDate ??= Date);
+      const shift = ms - Real.now();
+      window.Date = class extends Real {
+        constructor(...a) { super(...(a.length ? a : [Real.now() + shift])); }
+        static now() { return Real.now() + shift; }
+      };
+    }, at);
+    // Leaving the tab and coming back reads the clock again, as on a phone.
+    const reopen = async () => {
+      await u.getByRole("tab", { name: /امروز/ }).click();
+      await u.getByRole("tab", { name: /مرور/ }).click();
+      await button("پاسخ را نشان بده").waitFor();
+      await u.waitForTimeout(450);
+    };
+    await clock(early);
+    await reopen();
+    await button("پاسخ را نشان بده").click();
+    await u.waitForTimeout(450);
+    await button(/یادم نبود/).click();
+    await u.waitForFunction(() => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).reviews ?? {}).length === 1);
+    await clock(early + 120_000);
+    await reopen();
+    await button("پاسخ را نشان بده").click();
+    await u.waitForTimeout(450);
+    await clock(right);
+    await button(/خوب بود/).click();
+    await u.waitForTimeout(1000);
+    const { reviews, cards } = await rows();
+    const [first, last] = reviews.sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt));
+    ok("a card that is open when the clock is corrected can still be graded", reviews.length === 2 && last.cardId === first.cardId
+      && last.reviewedAt < new Date(right + 60_000).toISOString() && cards.find((c) => c.id === last.cardId).due > last.reviewedAt);
+    await button("پاسخ را نشان بده").click();
+    await button(/خوب بود/).waitFor();
+    ok("the review goes on after that", true);
+    await cx.close();
+  }
 
   // ---------- The learner's own AI key, with no server ----------
   {
@@ -650,7 +728,7 @@ try {
     await cx.close();
   }
 
-  // ---------- A thousand words, on a phone with no server ----------
+  // ---------- A thousand words from a server that is out of reach now ----------
   const L = await (await br.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   L.setDefaultTimeout(8000);
   await L.goto(M);
@@ -659,6 +737,7 @@ try {
     const all = JSON.parse(localStorage.getItem("lingos-mobile"));
     const row = JSON.parse(all.cache.content);
     row.value.word = Array.from({ length: 1000 }, (_, i) => ({ ...row.value.word[0], id: `big-${i}`, headword: `big${i}`, fa: ["زیاد"] }));
+    row.from = "server";
     all.cache.content = JSON.stringify(row);
     localStorage.setItem("lingos-mobile", JSON.stringify(all));
   });
