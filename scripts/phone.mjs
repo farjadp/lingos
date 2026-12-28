@@ -53,11 +53,15 @@ if (args[0] === "--expo") {
   for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => expo.kill(s));
 } else {
   const env = path.join(root, ".env");
-  const saved = existsSync(env) ? /^LINGOS_PORT=(\d+)/m.exec(readFileSync(env, "utf8"))?.[1] : undefined;
+  const text = existsSync(env) ? readFileSync(env, "utf8") : "";
+  const saved = /^LINGOS_PORT=(\d+)/m.exec(text)?.[1];
+  const bind = process.env.LINGOS_BIND ?? /^LINGOS_BIND=(\S+)/m.exec(text)?.[1];
   const url = `http://${host}:${args[0] ?? process.env.LINGOS_PORT ?? saved ?? 3000}`;
   const up = await fetch(`${url}/api/content`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
   if (!up) {
-    console.error(`LingOS does not answer at ${url}. Start it first: docker compose up -d`);
+    console.error(bind?.startsWith("127.")
+      ? "LINGOS_BIND in .env keeps LingOS on this computer. Remove that line, then: docker compose up -d"
+      : `LingOS does not answer at ${url}. Start it first: docker compose up -d`);
     process.exit(1);
   }
   console.log("Scan with the phone's camera. The phone must be on the same Wi-Fi.\n");

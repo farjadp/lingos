@@ -186,8 +186,9 @@ export function Btn({ children, onPress, kind = "main", disabled, danger, wide, 
  */
 export function useSettled(step: string) {
   const at = useRef(0);
-  useEffect(() => void (at.current = Date.now()), [step]);
-  return (fn: () => void) => () => void (Date.now() - at.current > 400 && fn());
+  // Not the date: if the phone's clock is corrected back, the buttons would stop working.
+  useEffect(() => void (at.current = performance.now()), [step]);
+  return (fn: () => void) => () => void (performance.now() - at.current > 400 && fn());
 }
 export const Speak = ({ text, rate, children = "شنیدن", accent }: { text: string; rate?: number; children?: string; accent?: Parameters<typeof speak>[1] }) => (
   <Btn kind="quiet" Icon={Volume2} label={`${children}: ${text}`} onPress={() => speak(text, accent, rate)}>{children}</Btn>

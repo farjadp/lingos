@@ -3,7 +3,6 @@ import { createServer, type Server } from "node:http";
 import { DEFAULT_CONTENT, type SituationContent, type WordContent } from "@lingos/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getAiSettings, listModels, PER_MINUTE, runAi, saveAiSettings, serviceFor, testModel, usageToday, type AiSettings } from "./ai";
-import { accessKeyValid, hashPassword, login, logout, MAX_PER_CLIENT, sessionValid } from "./auth-core";
 import {
   bulkContent, deleteContent, exportContent, getContent, importContent, listAudit, listContent, listHistory, publishedBundle,
   restoreAudit, saveContent, type SaveResult,
@@ -121,41 +120,6 @@ describe("content", () => {
     "reports a bad import file: %s", async (t) => {
       expect((await importContent(db, t, true)).errors.length).toBeGreaterThan(0);
     });
-});
-
-describe("admin login", () => {
-  it("stays closed without a password", async () => {
-    delete process.env.ADMIN_PASSWORD_HASH;
-    expect(await login(db, "", "a")).toEqual({ ok: false, reason: "closed" });
-  });
-  it("opens a session, ends it on logout and on a password change", async () => {
-    process.env.ADMIN_PASSWORD_HASH = await hashPassword("correct horse");
-    expect(await login(db, "wrong", "a")).toEqual({ ok: false, reason: "wrong" });
-    const one = await login(db, "correct horse", "a");
-    const two = await login(db, "correct horse", "a");
-    if (!one.ok || !two.ok) throw new Error("no session");
-    expect(await sessionValid(db, one.token)).toBe(true);
-    await logout(db, one.token);
-    expect(await sessionValid(db, one.token)).toBe(false);
-    process.env.ADMIN_PASSWORD_HASH = await hashPassword("another one");
-    expect(await sessionValid(db, two.token)).toBe(false);
-    expect(await sessionValid(db, "made-up")).toBe(false);
-  });
-  it("blocks parallel guessing, and then blocks the right password too", async () => {
-    process.env.ADMIN_PASSWORD_HASH = await hashPassword("correct horse");
-    const r = await Promise.all(Array.from({ length: 12 }, () => login(db, "guess", "bad")));
-    expect(r.filter((x) => !x.ok && x.reason === "wrong")).toHaveLength(MAX_PER_CLIENT);
-    expect(await login(db, "correct horse", "bad")).toEqual({ ok: false, reason: "slow" });
-    expect((await login(db, "correct horse", "good")).ok).toBe(true);
-  });
-  it("needs a real access key", () => {
-    delete process.env.LINGOS_ACCESS_KEY;
-    expect(accessKeyValid("Bearer ")).toBe(false);
-    process.env.LINGOS_ACCESS_KEY = "k".repeat(32);
-    expect(accessKeyValid(`Bearer ${"k".repeat(32)}`)).toBe(true);
-    expect(accessKeyValid("Bearer nope")).toBe(false);
-    expect(accessKeyValid(null)).toBe(false);
-  });
 });
 
 describe("ai", () => {

@@ -2,10 +2,12 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { SESSION_DAYS, sessionValid } from "./auth-core";
+import { clientFrom, DEVICE_DAYS, loginClient, SESSION_DAYS, sessionValid } from "./auth-core";
 import { getDb } from "./db";
 
 export const COOKIE = "lingos_admin";
+/** Marks a browser that has signed in before. It opens nothing: strangers just cannot use up its tries. */
+const DEVICE = "lingos_admin_device";
 
 export const isAdmin = cache(async () => {
   const token = (await cookies()).get(COOKIE)?.value;
@@ -18,19 +20,23 @@ export async function requireAdmin() {
   return getDb();
 }
 
-export async function clientAddress() {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-}
+const forwarded = async () => (await headers()).get("x-forwarded-for");
+export const clientAddress = async () => clientFrom(await forwarded(), process.env.LINGOS_PROXY_HOPS);
 
-export async function setSession(token: string) {
-  const https = (await headers()).get("x-forwarded-proto") === "https";
-  (await cookies()).set(COOKIE, token, {
+/** Who is signing in: the address to count, and the browser if it is known. */
+export const loginFrom = async () => ({
+  client: loginClient(await forwarded(), process.env.LINGOS_PROXY_HOPS),
+  device: (await cookies()).get(DEVICE)?.value,
+});
+
+export async function setSession(token: string, device: string) {
+  const options = {
     httpOnly: true,
     // Safari refuses secure cookies on http://localhost.
-    secure: https,
+    secure: (await headers()).get("x-forwarded-proto") === "https",
     sameSite: "strict",
-    path: "/",
-    maxAge: SESSION_DAYS * 86400,
-  });
+  } as const;
+  const jar = await cookies();
+  jar.set(COOKIE, token, { ...options, path: "/", maxAge: SESSION_DAYS * 86400 });
+  jar.set(DEVICE, device, { ...options, path: "/admin", maxAge: DEVICE_DAYS * 86400 });
 }
