@@ -218,7 +218,7 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
         </View>
       ))}
       </View>
-      {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
+      {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، هوش مصنوعی آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
       <Problem>{mic.error}</Problem>
       {note && <T muted small>{note}</T>}
     </View>

@@ -1,4 +1,4 @@
-import type { AiService, PartnerContent } from "@lingos/core";
+import type { AiService, OwnAi, PartnerContent } from "@lingos/core";
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
@@ -12,23 +12,29 @@ import { Alert, Platform } from "react-native";
 /** Everything that touches the phone itself. The web branches are only for browser tests. */
 const web = Platform.OS === "web";
 
-// The server address and its key stay in the phone's secure storage. They never go into a backup.
+// The server address and all keys stay in the phone's secure storage. They never go into a backup.
 /** `agreed`: the AI services the learner allowed for this server. */
 export interface Connection { address: string; key: string; agreed?: AiService[] }
-const SLOT = "lingos-connection";
-export async function loadConnection(): Promise<Connection | null> {
-  try {
-    const raw = web ? localStorage.getItem(SLOT) : await SecureStore.getItemAsync(SLOT);
-    return raw ? (JSON.parse(raw) as Connection) : null;
-  } catch {
-    return null;
-  }
-}
-export async function saveConnection(c: Connection | null) {
-  if (web) return c ? localStorage.setItem(SLOT, JSON.stringify(c)) : localStorage.removeItem(SLOT);
-  if (c) await SecureStore.setItemAsync(SLOT, JSON.stringify(c));
-  else await SecureStore.deleteItemAsync(SLOT);
-}
+/** The learner's own AI key. `agreed`: they said yes to sending requests to this service. */
+export type MyAi = OwnAi & { agreed?: boolean };
+const secret = <T,>(slot: string) => ({
+  async load(): Promise<T | null> {
+    try {
+      const raw = web ? localStorage.getItem(slot) : await SecureStore.getItemAsync(slot);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+  async save(v: T | null) {
+    if (web) return v ? localStorage.setItem(slot, JSON.stringify(v)) : localStorage.removeItem(slot);
+    // Not copied to another phone, even through a backup of the whole phone.
+    if (v) await SecureStore.setItemAsync(slot, JSON.stringify(v), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+    else await SecureStore.deleteItemAsync(slot);
+  },
+});
+export const savedConnection = secret<Connection>("lingos-connection");
+export const savedAi = secret<MyAi>("lingos-ai");
 
 const LANG = { US: "en-US", UK: "en-GB", AU: "en-AU" } as const;
 /** A voice from the phone. Nothing is sent by LingOS. */

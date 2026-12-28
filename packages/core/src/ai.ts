@@ -96,14 +96,14 @@ export type AiRequest<T extends AiTask> = z.input<(typeof AI_TASKS)[T]["request"
 export type AiReply<T extends AiTask> = z.output<(typeof AI_TASKS)[T]["reply"]>;
 export const isAiTask = (t: string): t is AiTask => t in AI_TASKS;
 
-/** The services a server can pass a request to, by the name the learner sees. */
+/** The services a request can go to, by the name the learner sees. */
 export const AI_SERVICE = { openai: "OpenAI", gemini: "Google (Gemini)", anthropic: "Anthropic (Claude)" } as const;
 export type AiService = keyof typeof AI_SERVICE;
 
-/** What the learner agrees to before the first request to a service. */
-export const aiConsent = (s: AiService, address: string) => ({
+/** What the learner agrees to before the first request to a service. With no `address`, the phone sends it by itself. */
+export const aiConsent = (s: AiService, address?: string) => ({
   title: `به ${AI_SERVICE[s]} فرستاده شود؟`,
-  text: `متن، عکس یا صدای هر درخواست، با چیزهایی که برای جواب لازم است (مثل سؤال تمرین یا پیام‌های قبلی همان گفت‌وگو)، از راه سرور تو (${address}) به ${AI_SERVICE[s]} می‌رود. نگه داشتن یا نداشتنش آنجا با قانون‌های همان سرویس است.\n\nکارت‌ها و مرورهایت فرستاده نمی‌شوند. این اجازه را هر وقت خواستی از «تنظیمات و داده» پس بگیر.`,
+  text: `متن، عکس یا صدای هر درخواست، با چیزهایی که برای جواب لازم است (مثل سؤال تمرین یا پیام‌های قبلی همان گفت‌وگو)، ${address ? `از راه سرور تو (${address})` : "از همین گوشی و با کلید خودت، مستقیم"} به ${AI_SERVICE[s]} می‌رود. نگه داشتن یا نداشتنش آنجا با قانون‌های همان سرویس است.\n\nکارت‌ها و مرورهایت فرستاده نمی‌شوند. این اجازه را هر وقت خواستی از «تنظیمات و داده» پس بگیر.`,
 });
 
 /** Asks the server which service will get this kind of request. Sends nothing of the learner's. */

@@ -9,6 +9,8 @@ export * from "./cardtext";
 export * from "./richbox";
 export * from "./id";
 export * from "./ai";
+export * from "./models";
+export * from "./provider";
 export * from "./sync";
 export * from "./learn";
 export * from "./mywords";

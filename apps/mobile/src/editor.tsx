@@ -296,7 +296,7 @@ export default function CardEditor({ word: forWord }: { word?: boolean }) {
             <Recorder stopping={sound === "stopping"} onDone={recorded} onFail={notRecorded} />
           </Row>
         )}
-        {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
+        {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، هوش مصنوعی آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
         <Problem>{mic.error || soundError || error}</Problem>
         {msg.text !== "" && <Notice ok={msg.ok}>{msg.text}</Notice>}
         <Btn wide disabled={!ready || !!job || mic.state !== "" || sound !== ""} onPress={save}>

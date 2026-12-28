@@ -69,7 +69,7 @@ export async function keyStates(db: Database): Promise<Record<Provider, KeyState
   return { openai: state("openai"), gemini: state("gemini"), anthropic: state("anthropic") };
 }
 
-export const looksLikeKey = (key: string) => /^[\x21-\x7e]{16,400}$/.test(key);
+export { looksLikeAiKey as looksLikeKey } from "@lingos/core";
 
 export async function saveKey(db: Database, p: Provider, key: string) {
   const k = secret();

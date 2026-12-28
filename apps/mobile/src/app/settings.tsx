@@ -1,10 +1,61 @@
-import { AI_SERVICE, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, parseBackup, serverAddress } from "@lingos/core";
+import { AI_KEY_PAGE, AI_SERVICE, type AiService, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, openOwnAi, parseBackup, serverAddress } from "@lingos/core";
 import { useState } from "react";
-import { View } from "react-native";
+import { Linking, View } from "react-native";
 import { useApp, useJob, useStore } from "@/lib/app";
 import { exportAll, getPerDay, restoreAll, setPerDay, showHiddenAgain, wipeAll } from "@/lib/data";
 import { ask, openTextFile, shareFile } from "@/lib/device";
 import { Btn, Card, Field, H1, H2, Lead, Mix, Notice, Pick, Problem, Row, Screen, T } from "@/ui";
+
+const SERVICES = (["openai", "gemini", "anthropic"] as const).map((v) => ({ v, t: AI_SERVICE[v] }));
+
+function MyKey() {
+  const { myAi, setMyAi } = useApp();
+  const [service, setService] = useState<AiService>(myAi?.service ?? "openai");
+  const [key, setKey] = useState("");
+  const [msg, setMsg] = useState("");
+  const { job, error, setError, run } = useJob();
+  const name = AI_SERVICE[service];
+  return (
+    <Card>
+      <H2>کلید هوش مصنوعی تو</H2>
+      <T muted small style={{ marginBottom: 8 }}>گفت‌وگو، ترجمه، بازخورد، عکس و تبدیل صدا به متن با کلید <Mix>API</Mix> خودت کار می‌کنند. هزینه‌اش را همان سرویس از حساب خودت می‌گیرد. بقیهٔ برنامه بدون کلید کار می‌کند.</T>
+      <Pick label="سرویس" value={service} options={SERVICES} onChange={(v) => { setService(v); setMsg(""); setError(""); }} />
+      {service === "anthropic" && <T muted small>این سرویس صدا نمی‌گیرد. برای تبدیل صدا به متن، <Mix>OpenAI</Mix> یا <Mix>Gemini</Mix> را انتخاب کن.</T>}
+      <Field label="کلید API" en secureTextEntry autoCapitalize="none" autoComplete="off" value={key} onChangeText={setKey}
+        note={myAi?.service === service ? "یک کلید ذخیره است. فقط برای عوض کردنش بنویس." : "فقط در حافظهٔ امن همین گوشی می‌ماند و در پشتیبان نمی‌رود."} />
+      <Row>
+        <Btn disabled={!key.trim() || !!job} onPress={() => run("save", async () => {
+          setMsg("");
+          const next = await openOwnAi(service, key.trim());
+          // A yes belongs to one service. It stays when only the key changes.
+          await setMyAi({ ...next, agreed: myAi?.service === service && myAi.agreed });
+          setKey("");
+          setMsg("کلید درست بود و ذخیره شد.");
+        })}>{job === "save" ? "در حال بررسی…" : "بررسی و ذخیره"}</Btn>
+        <Btn kind="quiet" onPress={() => Linking.openURL(AI_KEY_PAGE[service]).catch(() => {})}>گرفتن کلید</Btn>
+      </Row>
+      {myAi && (
+        <View style={{ marginTop: 8 }}>
+          <T muted small>کلید ذخیره‌شده: <Mix>{AI_SERVICE[myAi.service]}</Mix></T>
+          <T muted small>مدل‌ها: <Mix>{[...new Set(Object.values(myAi.models).filter(Boolean))].join(", ")}</Mix></T>
+          {myAi.agreed && <T muted small>اجازه داده‌ای متن، عکس یا صدای هر درخواست به این سرویس برود.</T>}
+          <Row>
+            {myAi.agreed && <Btn kind="quiet" disabled={!!job} onPress={() => run("agree", async () => {
+              await setMyAi({ ...myAi, agreed: false });
+              setMsg("اجازه پس گرفته شد. دفعهٔ بعد دوباره می‌پرسیم.");
+            })}>پس گرفتن اجازه</Btn>}
+            <Btn kind="quiet" danger disabled={!!job} onPress={() => run("off", async () => {
+              await setMyAi(null);
+              setMsg("کلید از این گوشی پاک شد.");
+            })}>پاک کردن کلید</Btn>
+          </Row>
+        </View>
+      )}
+      {msg !== "" && <T small alert>{msg}</T>}
+      <Problem>{error}</Problem>
+    </Card>
+  );
+}
 
 function Server() {
   const { connection, connect, agree } = useApp();
@@ -14,11 +65,11 @@ function Server() {
   const { job, error, run } = useJob();
   return (
     <Card>
-      <H2>سرور تو</H2>
-      <T muted small style={{ marginBottom: 8 }}>محتوای تازه، ترجمه، گفت‌وگو و عکس از سروری می‌آید که خودت اجرا کرده‌ای. نشانی و کلید در فایل پشتیبان نمی‌روند.</T>
+      <H2>سرور شخصی (اختیاری)</H2>
+      <T muted small style={{ marginBottom: 8 }}>اگر خودت سرور <Mix>LingOS</Mix> داری، محتوای تازه از آن می‌آید. وقتی کلید خودت را وارد نکرده باشی، هوش مصنوعی هم از راه همان سرور کار می‌کند.</T>
       <Field voice={[]} label="نشانی سرور" en autoCapitalize="none" autoComplete="off" keyboardType="url" value={address} onChangeText={setAddress} placeholder="192.168.1.10:3000" />
       <Field label="کلید دسترسی" en secureTextEntry autoCapitalize="none" autoComplete="off" value={key} onChangeText={setKey}
-        note={connection?.key ? "یک کلید ذخیره است. فقط برای عوض کردنش بنویس." : "برای هوش مصنوعی لازم است. برای گرفتن محتوا نه."} />
+        note={connection?.key ? "یک کلید ذخیره است. فقط برای عوض کردنش بنویس." : "فقط برای هوش مصنوعی سرور لازم است. برای گرفتن محتوا نه."} />
       <Row>
         <Btn disabled={!address.trim() || !!job} onPress={() => run("save", async () => {
           setMsg("");
@@ -54,8 +105,11 @@ function Server() {
 
 export default function Settings() {
   const s = useStore();
+  const { connect, setMyAi } = useApp();
   const { job, error, run } = useJob();
   const [msg, setMsg] = useState("");
+  /** Goes up after a wipe, so the fields start empty again. */
+  const [wiped, setWiped] = useState(0);
   const n = (t: "cards" | "reviews" | "situations" | "attempts" | "errors" | "chats") => fa(s.all(t).length);
   const last = s.get("meta", "lastExport")?.value as string | undefined;
   const hidden = (s.get("meta", "hidden")?.value as string[] | undefined)?.length ?? 0;
@@ -74,7 +128,8 @@ export default function Settings() {
           onChange={(v) => run("day", async () => { await setPerDay(s, v); }, "ذخیره نشد. دوباره امتحان کن.")} />
         <T muted small>کارت‌های قبلی همیشه سر وقت می‌آیند. عدد بزرگ یعنی مرور بیشتر در هفته‌های بعد.</T>
       </Card>
-      <Server />
+      <MyKey key={`key-${wiped}`} />
+      <Server key={`server-${wiped}`} />
       <Card>
         <H2>پشتیبان</H2>
         <T muted>{all}، {n("errors")} خطا و {n("chats")} گفت‌وگو</T>
@@ -108,10 +163,13 @@ export default function Settings() {
       )}
       <Card>
         <H2>پاک کردن همه چیز</H2>
-        <T muted style={{ marginBottom: 8 }}>کارت‌ها، مرورها، موقعیت‌ها، پاسخ‌ها، خطاها و گفت‌وگوها از این گوشی حذف می‌شوند.</T>
+        <T muted style={{ marginBottom: 8 }}>کارت‌ها، مرورها، موقعیت‌ها، پاسخ‌ها، خطاها و گفت‌وگوها، با کلید هوش مصنوعی و نشانی سرور از این گوشی حذف می‌شوند.</T>
         <Btn kind="ghost" danger disabled={!!job} onPress={() => run("wipe", async () => {
-          if (!(await ask("همه چیز پاک شود؟", `${all} پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`, "پاک کن"))) return;
+          if (!(await ask("همه چیز پاک شود؟", `${all} با کلید هوش مصنوعی و نشانی سرور پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`, "پاک کن"))) return;
           await wipeAll(s);
+          await setMyAi(null);
+          await connect(null);
+          setWiped(wiped + 1);
           setMsg("همه چیز از این گوشی پاک شد.");
         }, "پاک نشد. دوباره امتحان کن.")}>پاک کردن دادهٔ این گوشی</Btn>
       </Card>

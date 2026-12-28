@@ -17,9 +17,11 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  br = await chromium.launch({ args: ["--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
+    // The tests make no sound. The browser flag does not cover the computer's own reading voice.
+    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
     ctx.setDefaultTimeout(8000);
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));

@@ -30,7 +30,14 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  br = await chromium.launch({ args: ["--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  // The tests make no sound. The browser flag does not cover the computer's own reading voice.
+  const open = br.newContext.bind(br);
+  br.newContext = async (o) => {
+    const c = await open(o);
+    await c.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
+    return c;
+  };
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
   ctx.setDefaultTimeout(8000);
   const p = await ctx.newPage();
@@ -103,8 +110,8 @@ try {
   await btn("نمونه را نشان بده").click();
   await see(sample);
   await btn("یک نکته بگو").click();
-  await see("هنوز به سرور وصل نیستی");
-  ok("AI without a server: clear message, nothing sent", ai.seen.length === 0);
+  await see("هنوز کلید هوش مصنوعی نداری");
+  ok("AI without a key or a server: clear message, nothing sent", ai.seen.length === 0);
   await box("بازنویسی").fill("We need one more week.");
   await btn("برای بعد نگه دار (اختیاری)").click();
   await box("عبارتی که می‌خواهی یادت بماند (اختیاری)").fill("one more week");
@@ -207,7 +214,7 @@ try {
   await go("/chat?partner=p-maya");
   await box("جواب تو").fill("We need more one week.");
   await btn("ارسال").click();
-  await see("هنوز به سرور وصل نیستی");
+  await see("هنوز کلید هوش مصنوعی نداری");
   ok("chat without a server: message shown, text kept", (await box("جواب تو").inputValue()) === "We need more one week." && !(await db()).chats?.length);
 
   // ---------- Server ----------
@@ -517,7 +524,8 @@ try {
 
   await btn("پاک کردن دادهٔ این گوشی").click();
   await see("همه چیز از این گوشی پاک شد.");
-  ok("wipe leaves nothing", !(await db()).cards.length && !(await db()).messages.length);
+  ok("wipe leaves nothing", !(await db()).cards.length && !(await db()).messages.length
+    && await p.evaluate(() => localStorage.getItem("lingos-connection") === null) && (await box("نشانی سرور").inputValue()) === "");
   const restore = async (f) => {
     const ch = p.waitForEvent("filechooser");
     await btn("بازیابی از فایل").click();
@@ -550,6 +558,97 @@ try {
     if (wide.length) bad.push(`${u}(${wide})`);
   }
   ok(`nothing is cut at the sides ${bad.join(" ")}`, bad.length === 0);
+
+  // ---------- The learner's own AI key, with no server ----------
+  {
+    const OWN = "sk-own-key-0123456789";
+    const cx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
+    const k = await cx.newPage();
+    k.setDefaultTimeout(8000);
+    k.on("pageerror", (e) => errs.push(`own key ${e.message}`));
+    const said = [];
+    let yes = false;
+    k.on("dialog", (x) => { said.push(x.message()); return yes ? x.accept() : x.dismiss(); });
+    /** Everything that leaves the phone. */
+    const out = [];
+    await cx.route((u) => u.origin !== M, async (r) => {
+      const q = r.request();
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization" };
+      if (q.method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+      out.push({ url: q.url(), auth: q.headers().authorization, body: q.postDataBuffer()?.toString("latin1") ?? "" });
+      const json = (status, body) => r.fulfill({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+      if (q.headers().authorization !== `Bearer ${OWN}`) return json(401, {});
+      if (q.url().endsWith("/models")) return json(200, { data: ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-transcribe"].map((id) => ({ id })) });
+      if (q.url().includes("anthropic.com")) return json(200, { data: [{ id: "claude-opus-5-6" }, { id: "claude-sonnet-5-6" }] });
+      if (q.url().endsWith("/audio/transcriptions")) return json(200, { text: "We need more one week." });
+      return json(200, { choices: [{ message: { content: JSON.stringify({ reply: "Got it. What changed?", correction: null }) } }] });
+    });
+    const tap = (t) => k.getByRole("button", { name: t, exact: true }).filter({ visible: true }).first().click();
+    const sees = (t) => k.getByText(t).filter({ visible: true }).first().waitFor();
+    const field = (l) => k.getByLabel(l, { exact: true }).filter({ visible: true }).locator("visible=true").first();
+    const stored = () => k.evaluate(() => JSON.parse(localStorage.getItem("lingos-ai")));
+    const pic = (name) => shots && k.waitForTimeout(400).then(() => k.screenshot({ path: path.join(shots, `m-${name}.png`) }));
+
+    await k.goto(`${M}/talk`);
+    await sees("کلید هوش مصنوعی خودت لازم است");
+    await pic("own-none");
+    await tap("وارد کردن کلید");
+    await field("کلید API").fill("sk-wrong-key-0123456789");
+    await tap("بررسی و ذخیره");
+    await sees("کلید پذیرفته نشد");
+    ok("a wrong key is not saved", (await stored()) === null);
+    await field("کلید API").fill(OWN);
+    await tap("بررسی و ذخیره");
+    await sees("کلید درست بود و ذخیره شد.");
+    ok("a good key is saved and never shown again", (await stored()).key === OWN && (await field("کلید API").inputValue()) === "" && !(await k.content()).includes(OWN));
+    ok("checking a key sends only the key", out.length === 2 && out.every((x) => x.url === "https://api.openai.com/v1/models" && !x.body));
+    await pic("own-key");
+
+    await k.goto(`${M}/chat?partner=p-maya`);
+    await field("جواب تو").fill("We need more one week.");
+    await tap("ارسال");
+    await sees("چیزی فرستاده نشد");
+    ok("own key: a no sends nothing", out.length === 2 && said.length === 1 && said[0].includes("مستقیم") && !said[0].includes("سرور"));
+    yes = true;
+    await tap("ارسال");
+    await sees("Got it. What changed?");
+    ok("own key: the chat goes straight to the service", out.length === 3 && out[2].url === "https://api.openai.com/v1/chat/completions" && out[2].body.includes("gpt-6.2-sol"));
+    await pic("own-chat");
+    await k.goto(`${M}/capture`);
+    await tap("با صدا بگو، فارسی");
+    await k.waitForTimeout(1200);
+    await tap("پایان ضبط");
+    await k.waitForFunction(() => [...document.querySelectorAll("textarea,input")].some((x) => x.value === "We need more one week."));
+    ok("own key: speech becomes text, asked once in all", out.length === 4 && out[3].body.includes('filename="voice.') && said.length === 2);
+
+    await k.goto(`${M}/settings`);
+    const saving = k.waitForEvent("download");
+    await tap("گرفتن فایل پشتیبان");
+    const f = path.join(tmp, "own.json");
+    await (await saving).saveAs(f);
+    ok("the key is not in the backup", !readFileSync(f, "utf8").includes(OWN));
+    await tap("پس گرفتن اجازه");
+    await sees("اجازه پس گرفته شد");
+    ok("the yes can be taken back", (await stored()).agreed === false);
+    await k.getByRole("radio", { name: /Claude/ }).click();
+    await field("کلید API").fill(OWN);
+    await tap("بررسی و ذخیره");
+    await sees("کلید درست بود و ذخیره شد.");
+    await k.setViewportSize({ width: 360, height: 740 });
+    ok("the key card fits a narrow phone", await k.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await pic("own-claude");
+    await k.goto(`${M}/capture`);
+    const asks = said.length;
+    await tap("با صدا بگو، فارسی");
+    await sees("Claude صدا نمی‌گیرد");
+    ok("Claude: the microphone says why and asks nothing", said.length === asks && out.every((x) => !x.url.includes("anthropic") || !x.body));
+    await k.goto(`${M}/settings`);
+    await tap("پاک کردن دادهٔ این گوشی");
+    await sees("همه چیز از این گوشی پاک شد.");
+    ok("wipe removes the key too", (await stored()) === null);
+    ok("nothing else left the phone", out.every((x) => /^https:\/\/api\.(openai|anthropic)\.com\//.test(x.url)));
+    await cx.close();
+  }
 
   // ---------- A thousand words, on a phone with no server ----------
   const L = await (await br.newContext({ viewport: { width: 390, height: 844 } })).newPage();

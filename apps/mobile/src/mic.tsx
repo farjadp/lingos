@@ -3,7 +3,7 @@ import { requestRecordingPermissionsAsync, RecordingPresets, setAudioModeAsync, 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable } from "react-native";
 import { LoaderCircle, Mic as MicIcon, Square } from "./icons";
-import { messageOf, useAi, useApp, useConsent } from "./lib/app";
+import { messageOf, NO_AI, useAi, useApp, useConsent } from "./lib/app";
 import { readRecording } from "./lib/device";
 
 export type MicState = { state: "" | "on" | "busy"; error: string };
@@ -55,9 +55,9 @@ export function Recorder({ stopping, onDone, onFail }: { stopping: boolean; onDo
   return null;
 }
 
-/** Records, sends the sound to the learner's own server and gives back text. Nothing is sent before the second tap. */
+/** Records, sends the sound to the learner's AI service and gives back text. Nothing is sent before the second tap. */
 export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; color: string; small?: boolean; onText: (t: string) => void; onState: (s: MicState) => void }) {
-  const { connection } = useApp();
+  const { connection, myAi } = useApp();
   const ai = useAi();
   const consent = useConsent();
   const service = useRef<AiService | undefined>(undefined);
@@ -92,7 +92,7 @@ export function Mic({ lang, color, small, onText, onState }: { lang: VoiceLang; 
   // Asked before the recording, so nobody speaks for a minute and then says no.
   const start = async () => {
     if (asking.current) return;
-    if (!connection) return fail("برای تبدیل صدا به متن، اول از «تنظیمات و داده» به سرور وصل شو. تا آن وقت میکروفن خود کیبورد کار می‌کند.");
+    if (!connection && !myAi) return fail(`${NO_AI} تا آن وقت میکروفن خود کیبورد کار می‌کند.`);
     asking.current = true;
     try {
       service.current = await consent("transcribe");

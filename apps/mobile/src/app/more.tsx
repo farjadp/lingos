@@ -8,7 +8,7 @@ const LINKS = [
   { href: "/decks", Icon: Library, label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },
   { href: "/errors", Icon: TriangleAlert, label: "دفتر خطاها", about: "خطاهایی که تکرار می‌شوند" },
   { href: "/insights", Icon: ChartColumn, label: "پیشرفت", about: "نمودار مرورها، کارت‌ها و پاسخ‌های مستقل" },
-  { href: "/settings", Icon: Settings, label: "تنظیمات و داده", about: "سرور، پشتیبان، پاک کردن" },
+  { href: "/settings", Icon: Settings, label: "تنظیمات و داده", about: "کلید هوش مصنوعی، پشتیبان، پاک کردن" },
 ] as const;
 
 /** Where the public pages are. Set when a store build is made. Without it, the learner's own server has them. */

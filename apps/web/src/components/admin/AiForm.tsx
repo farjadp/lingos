@@ -1,16 +1,15 @@
 "use client";
 
-import { fa } from "@lingos/core";
+import { AI_KEY_PAGE, bestModel, fa, textModels, voiceModels } from "@lingos/core";
 import { useEffect, useState } from "react";
 import { modelsAction, removeKeyAction, saveAiAction, saveKeyAction, testAction } from "@/app/admin/actions";
 import type { AiSettings } from "@/server/ai";
 import type { KeyState, Provider } from "@/server/keys";
-import { bestModel, textModels, voiceModels } from "./models";
 
 const SERVICES: { id: Provider; label: string; get: string }[] = [
-  { id: "openai", label: "OpenAI", get: "https://platform.openai.com/api-keys" },
-  { id: "gemini", label: "Google Gemini", get: "https://aistudio.google.com/apikey" },
-  { id: "anthropic", label: "Claude (Anthropic)", get: "https://platform.claude.com/settings/keys" },
+  { id: "openai", label: "OpenAI", get: AI_KEY_PAGE.openai },
+  { id: "gemini", label: "Google Gemini", get: AI_KEY_PAGE.gemini },
+  { id: "anthropic", label: "Claude (Anthropic)", get: AI_KEY_PAGE.anthropic },
 ];
 const usable = (k: KeyState) => k.from === "panel" || k.from === "server";
 const SLOTS = [

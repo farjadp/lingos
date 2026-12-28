@@ -75,7 +75,9 @@ npm run mobile
 
 Scan this code with Expo Go, not the camera alone. Expo Go must support the same SDK as this app (58); if your store has an older one, build it on your own iPhone with a cable: `npx expo run:ios --device` in `apps/mobile`. In the app settings, enter the address of your server, for example `http://192.168.1.10:3000`. The phone and the server must be on the same Wi-Fi. Outside your home network the address must be https.
 
-Review, practice and the word list work with no server. Every text field has a microphone button. It sends the recording to your server, which turns it into text with your OpenAI or Gemini key.
+Review, practice and the word list work with no server and no AI. For AI in the app, open Settings and enter your own key for OpenAI, Google Gemini or Claude. The phone then connects straight to that service, and the key stays in the phone's secure storage. Without a key of its own, the app uses the AI of the server it is connected to.
+
+Every text field has a microphone button. It turns speech into text with an OpenAI or Gemini key.
 
 ## Your data
 
