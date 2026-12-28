@@ -10,11 +10,16 @@ const NAME: Record<Page, Record<Lang, string>> = {
   privacy: { fa: "حریم خصوصی", en: "Privacy policy" },
   support: { fa: "پشتیبانی", en: "Support" },
 };
+const ABOUT: Record<Page, Record<Lang, string>> = {
+  privacy: { fa: "LingOS چه داده‌ای را کجا نگه می‌دارد و چه چیزی به هوش مصنوعی می‌رود.", en: "What LingOS keeps, where it stays and what goes to an AI service." },
+  support: { fa: "جواب پرسش‌های رایج و راه تماس.", en: "Answers to common questions and how to contact us." },
+};
 const href = (page: Page, lang: Lang) => `/${page}${lang === "en" ? "/en" : ""}`;
 
 /** With no contact address the page is not finished, so search engines are asked to leave it out. */
 export const publicMetadata = (page: Page, lang: Lang): Metadata => ({
   title: `${NAME[page][lang]} · LingOS`,
+  description: ABOUT[page][lang],
   robots: getContact().email ? undefined : { index: false },
 });
 

@@ -11,7 +11,7 @@ export default async function PrivacyEn() {
   await connection();
   return (
     <PublicPage page="privacy" lang="en">
-      <p className="lead">Last changed: 28 December 2026. This page covers the LingOS mobile app, the web version and this server.</p>
+      <p className="lead">Last changed: 28 December 2026. This page covers the LingOS mobile app, the web version and its server.</p>
 
       <section className="card">
         <h2>In short</h2>
@@ -54,7 +54,7 @@ export default async function PrivacyEn() {
       <h2>What the server keeps</h2>
       <p>Nothing, when you use your own key. For each AI request that goes through a server, that server saves one row: the time, the kind of task, the service and model, whether it worked, how long it took and the size of the text. Next to it is a code made from your internet address (IP).</p>
       <p>These rows are used to limit the number of requests and to see usage. They do not contain your text. The code is not fully anonymous: someone with access to the database could compare it with a known address. The rows are not deleted automatically. They stay until the owner of the server deletes them.</p>
-      <p>Downloading ready-made content is not recorded in our database. The company that hosts the server may keep ordinary access logs, which include internet addresses.</p>
+      <p>Downloading ready-made content is not recorded in our database. The company that hosts the server or these pages may keep ordinary access logs, which include internet addresses.</p>
 
       <h2>Camera, photos and microphone</h2>
       <p>They are used only when you start them. Pictures and sounds that you put on a card stay on your device. Words are read aloud by the voice of your phone or browser.</p>
@@ -66,7 +66,7 @@ export default async function PrivacyEn() {
         <li><b>Server address and key in the mobile app:</b> on the same screen, Disconnect (قطع کردن). Delete your keys before you delete the app, because the iPhone&apos;s secure storage may stay after an app is deleted. If you install the app again, it removes them when it first opens.</li>
         <li><b>The key on the web:</b> on the same screen, Delete key (پاک کردن کلید).</li>
         <li><b>AI permission in the mobile app:</b> on the same screen, Withdraw permission (پس گرفتن اجازه).</li>
-        <li><b>Usage rows on the server:</b> ask at the address below.</li>
+        <li><b>Usage rows on the server:</b> ask the owner of that server to delete them. If the server is ours, write to the address below.</li>
       </ul>
       <p>Withdrawing permission stops later requests. It does not delete what those companies have already received.</p>
 
