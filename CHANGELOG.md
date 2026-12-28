@@ -20,6 +20,10 @@ There are no releases yet. This list follows the merged pull requests on `main`,
 
 - Admin sign-in: wrong guesses by other people no longer lock out a browser that has signed in before. After the update, sign out and in once ([#8](https://github.com/farjadp/lingos/pull/8)).
 
+**Fixed**
+
+- Mobile: the app brings its newer ready-made content after an update, reviews work after the phone's clock is corrected back, and restoring a backup keeps the content of the owner's server ([#14](https://github.com/farjadp/lingos/pull/14)).
+
 ### Before the first pull request
 
 - The web app, the admin panel and its content API, and the mobile app, with shared rules in `packages/core`.
