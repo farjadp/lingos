@@ -107,9 +107,11 @@ Words for everyone come from the admin panel. In the admin word list, open the t
 
 LingOS is under the [MIT License](LICENSE). You may use, change and share it, also commercially, if you keep the copyright notice and the license text.
 
+The MIT License covers the code and content. It does not cover the LingOS name, logo and app icon. If you publish your own version, give it another name and mark.
+
 Parts made by others keep their own licenses. They are not stored in this repository: `npm install` downloads them, and each package has its license text.
 
-- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn) and [Inter](https://github.com/rsms/inter), SIL Open Font License 1.1.
+- Fonts: [Vazirmatn](https://github.com/rastikerdar/vazirmatn), [Inter](https://github.com/rsms/inter) and [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk), SIL Open Font License 1.1.
 - Icons: [Lucide](https://lucide.dev), ISC License. Some come from Feather, MIT License.
 - Review schedule: [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs), MIT License.
 

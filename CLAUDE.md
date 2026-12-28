@@ -4,6 +4,7 @@ Personal English practice for a Persian speaker, built around real work moments.
 
 - `apps/web`: Next.js. Learner app, `/admin`, `/api`. Read `apps/web/AGENTS.md` first: this Next.js version differs from older ones.
 - `apps/mobile`: Expo app for iOS and Android.
+- `apps/site`: the public website, saved as plain files. Read `apps/site/README.md` first.
 - `packages/core`: shared types, content schemas, FSRS scheduler, sync, backup format, AI contracts.
 
 ## Commands
@@ -14,6 +15,8 @@ Personal English practice for a Persian speaker, built around real work moments.
 - `npm run lint`, `npm run typecheck`, `npm test`
 - `npm run e2e -w apps/web`: browser test. Build first.
 - `npm run bundle -w apps/mobile`, then `npm run e2e -w apps/mobile`: mobile screens in a browser, against the real server. Not a phone test.
+- `npm run site`: the website with privacy and support, in `apps/site/out`. Needs `LINGOS_CONTACT_EMAIL`. Then `npm run preview -w apps/site` shows it. While editing: `npm run dev -w apps/site`.
+- `npm run e2e -w apps/site`: browser test of the website. Run `npm run build` and `npm run pages` first.
 - `npm run pages`: privacy and support as plain files for a public host. Build first. Steps in `store/ios/README.md`.
 - `npm run admin:password`: set the admin password
 
