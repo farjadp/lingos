@@ -60,6 +60,12 @@ async function layout(state) {
       };
     });
     ok(`${state}, ${width}px, double text: no sideways scrolling (${over}px over), and buttons hold their text ${small}`, over <= 0 && !small.length);
+    // The skip link is out of sight until it has the focus, however tall its text makes it.
+    const skip = () => p.locator(".skip").evaluate((e) => [e.getBoundingClientRect().top, e.getBoundingClientRect().bottom]);
+    const [, hiddenTo] = await skip();
+    await p.locator(".skip").focus();
+    ok(`${state}, ${width}px, double text: the skip link shows only with the focus`, hiddenTo <= 0 && (await skip())[0] >= 0);
+    await p.locator(".skip").blur();
     await shot(p, `${state}-${width}-double`);
     await p.context().close();
   }
