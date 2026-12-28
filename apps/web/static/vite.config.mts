@@ -10,7 +10,9 @@ import { DEFAULT_CONTENT } from "../../../packages/core/src/default-content";
 const here = (...p: string[]) => path.join(import.meta.dirname, ...p);
 const out = path.resolve(process.env.LINGOS_STATIC_OUT ?? here("../build/out"));
 
-/** Nothing but this address and the three AI services. Card text gets its colours from style attributes, never from a style sheet. */
+/** Nothing but this address and the three AI services. No inline script and no inline style sheet.
+ * Do not loosen it: the learner's AI key can be in this browser. The one exception is style attributes: the browser's own
+ * command for coloured text in the card editor writes them, and without it Chrome refuses the colours. */
 const POLICY = [
   "default-src 'none'", "script-src 'self'", "style-src 'self'", "style-src-attr 'unsafe-inline'", "font-src 'self'",
   "img-src 'self' data: blob:", "media-src 'self' data: blob:", "manifest-src 'self'", "worker-src 'self'",

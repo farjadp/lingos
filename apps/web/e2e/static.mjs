@@ -66,7 +66,7 @@ const db = (p, all) => p.evaluate((all) => new Promise((done, fail) => {
 
 const host = flag("base") ? null : await startHost(OUT, Number(process.env.E2E_PORT ?? 4186));
 const B = host?.base ?? flag("base");
-const br = await chromium.launch({ args: ["--mute-audio"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+const br = await chromium.launch({ args: ["--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 const errs = [];
 const outside = [];
 const newContext = async (opts = {}) => {
@@ -162,6 +162,7 @@ try {
       if (q.method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       got.push({ url: q.url(), headers: q.headers(), body: q.postData() ?? "" });
       const json = (body) => r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (q.url().endsWith("/audio/transcriptions")) return json({ text: "We need one more week." });
       if (q.url().endsWith("/models")) return json({ data: [{ id: "gpt-6.2-sol" }, { id: "gpt-6.3-astra" }, { id: "gpt-transcribe" }] });
       return json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ direction: "fa-en", translation: "Could we meet tomorrow?", note: "مؤدبانه است.", alternatives: [{ audience: "دوست", en: "Meet tomorrow?", fa: "فردا؟", why: "خودمانی" }] }) } }] });
     });
@@ -201,6 +202,15 @@ try {
     await translate();
     await s.getByText("Could we meet tomorrow?").first().waitFor();
     ok("it does not ask again", !(await box.isVisible()));
+    // Sound to text, with the microphone and the learner's own key.
+    await s.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+    await s.goto(`${B}/words/add`);
+    await s.locator("#example").waitFor();
+    const mic = s.locator(".voicebox:has(#example) .mic");
+    await mic.click();
+    await s.waitForTimeout(700);
+    await mic.click();
+    ok("a recording becomes text", await until(async () => (await s.locator("#example").inputValue()) === "We need one more week.") && got.at(-1).url === "https://api.openai.com/v1/audio/transcriptions");
     await s.goto(`${B}/settings`);
     await s.getByRole("button", { name: "پس گرفتن اجازه" }).click();
     got.length = 0;
@@ -212,6 +222,105 @@ try {
     ok("the key was never sent to the file host", !JSON.stringify(host.seen).includes(KEY) && host.seen.every((r) => r.method === "GET"));
     ok("no error and no broken content policy with AI", errs.length === 0, [...new Set(errs)].join("\n"));
     await c.close();
+
+    /* Everything that a content policy can break */
+    errs.length = outside.length = 0;
+    const k = await newContext({ acceptDownloads: true });
+    await k.addInitScript(() => { delete window.showSaveFilePicker; });
+    const e = await k.newPage();
+    const top = await e.goto(`${B}/decks/card`);
+    const policy = top.headers()["content-security-policy"] ?? "";
+    ok("the policy is strict", !/unsafe|\*|\bhttps?:(?!\/\/)/.test(policy.replace("style-src-attr 'unsafe-inline'", "")) && /default-src 'none'/.test(policy) && /script-src 'self';/.test(policy) && /frame-ancestors 'none'/.test(policy)
+      && /connect-src 'self' https:\/\/api\.openai\.com https:\/\/generativelanguage\.googleapis\.com https:\/\/api\.anthropic\.com;/.test(policy));
+    ok("the other protective headers are there", top.headers()["x-content-type-options"] === "nosniff" && top.headers()["x-frame-options"] === "DENY" && top.headers()["referrer-policy"] === "no-referrer");
+    await saved(e);
+    await e.reload();
+    const front = e.locator("#front");
+    await front.click();
+    await e.keyboard.type("plain ");
+    const tool = (name) => e.getByRole("toolbar").getByRole("button", { name, exact: true });
+    await tool("پررنگ").click();
+    await e.keyboard.type("bold");
+    await tool("پررنگ").click();
+    for (const [name, i] of [["رنگ متن", 1], ["هایلایت", 1]]) {
+      await front.press("ControlOrMeta+a");
+      await tool(name).click();
+      await e.locator(".swatches button").nth(i).click();
+    }
+    const look2 = await front.evaluate((el) => {
+      const all = [...el.querySelectorAll("*")].map((x) => getComputedStyle(x));
+      const base = getComputedStyle(el);
+      return { bold: all.some((c) => Number(c.fontWeight) >= 600), color: all.some((c) => c.color !== base.color), mark: all.some((c) => c.backgroundColor !== "rgba(0, 0, 0, 0)") };
+    });
+    ok("the editor shows bold, colour and highlight", look2.bold && look2.color && look2.mark, JSON.stringify(look2));
+    await front.evaluate((el) => {
+      getSelection().selectAllChildren(el);
+      getSelection().collapseToEnd();
+      const d = new DataTransfer();
+      d.setData("text/html", '<b style="color:red" onclick="window.bad=1">pasted</b><img src=x onerror="window.bad=1">');
+      d.setData("text/plain", " pasted");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+    });
+    ok("a paste brings its text and no code", /pasted/.test(await front.innerText()) && await e.evaluate(() => window.bad === undefined));
+    const png = readFileSync(path.join(OUT, "icon-192.png"));
+    await e.locator("form.editor input[type=file][accept*=image]").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+    const pic = e.locator(".thumbs img").first();
+    await pic.waitFor();
+    ok("a picture on a card shows", await until(() => pic.evaluate((i) => i.naturalWidth > 0)));
+    await tool("ضبط صدا برای کارت").click();
+    await e.waitForTimeout(900);
+    await tool("پایان ضبط صدای کارت").click();
+    const snd = e.locator(".thumbs audio").first();
+    await snd.waitFor();
+    ok("a recorded sound can be played", await until(() => snd.evaluate((a) => a.readyState >= 1 && !a.error)));
+    await e.locator("#back").click();
+    await e.keyboard.type("the back");
+    await e.locator("form.editor button.btn:not(.quiet)").click();
+    ok("the card is saved with its colour, picture and sound", await until(async () => { const d = await db(e); return d.media.length === 2 && d.cards.some((c) => /\*\*bold/.test(c.front) && /==|%/.test(c.front)); }), JSON.stringify((await db(e)).cards.at(-1)?.front));
+    const mine = (await db(e)).cards.find((c) => /\*\*bold/.test(c.front));
+    await e.goto(`${B}/decks/card?id=${mine.id}`);
+    await front.waitFor();
+    const again = await front.evaluate((el) => [...el.querySelectorAll("span")].map((x) => x.style.color + x.style.backgroundColor).join());
+    ok("opened again, the editor still shows the colours", /rgb/.test(again), again);
+    await e.goto(`${B}/photo`);
+    await e.locator("#photo").setInputFiles({ name: "a.png", mimeType: "image/png", buffer: png });
+    ok("a photo is made smaller and shown before it is sent", await until(() => e.locator("img.photo").evaluate((i) => i.naturalWidth > 0).catch(() => false)));
+    await e.goto(`${B}/settings`);
+    const down = e.waitForEvent("download");
+    await e.getByRole("button", { name: "گرفتن فایل پشتیبان" }).click();
+    ok("the backup file downloads", /lingos-backup/.test(readFileSync(await (await down).path(), "utf8")));
+    ok("the fonts load", await e.evaluate(async () => { await document.fonts.ready; return ["Vazirmatn", "Inter"].every((n) => [...document.fonts].some((f) => f.family.includes(n) && f.status === "loaded")); }));
+    ok("none of that breaks the policy or sends anything", errs.length === 0 && outside.length === 0, [...new Set(errs)].join("\n"));
+
+    // The other way round: the policy must really stop these.
+    const stopped = await e.evaluate(async () => {
+      const seen = [];
+      document.addEventListener("securitypolicyviolation", (v) => seen.push(v.effectiveDirective));
+      const s = document.createElement("script");
+      s.textContent = "window.bad = 1";
+      document.body.append(s);
+      const o = document.createElement("script");
+      o.src = "https://example.com/x.js";
+      document.body.append(o);
+      const st = document.createElement("div");
+      st.innerHTML = '<style>p{}</style><button onclick="window.bad = 1">x</button>';
+      document.body.append(st);
+      st.querySelector("button").click();
+      const f = document.createElement("iframe");
+      f.src = "https://example.com/";
+      document.body.append(f);
+      new Image().src = "https://example.com/x.png";
+      const sent = await fetch("https://example.com/", { method: "POST", body: "x" }).then(() => true, () => false);
+      await new Promise((r) => setTimeout(r, 300));
+      return { seen: [...new Set(seen)].sort().join(), bad: window.bad, sent };
+    });
+    ok("the policy stops foreign and inline code, frames, pictures and requests", stopped.bad === undefined && !stopped.sent && stopped.seen === "connect-src,frame-src,img-src,script-src-attr,script-src-elem,style-src-elem", JSON.stringify(stopped));
+    const frame = await k.newPage();
+    await frame.route("http://127.0.0.1:1/", (r) => r.fulfill({ contentType: "text/html", body: `<iframe src="${B}/"></iframe>` }));
+    await frame.goto("http://127.0.0.1:1/");
+    await frame.waitForTimeout(800);
+    ok("another site cannot show the app in a frame", frame.frames().length === 2 && !frame.frames()[1].url().startsWith(B));
+    await k.close();
 
     /* A new version over an old offline copy */
     errs.length = 0;

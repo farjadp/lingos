@@ -1,4 +1,4 @@
-// A plain file host, like the free ones: exact files, /words for words.html, 404.html for the rest. No code, no database.
+// A plain file host, like the free ones: exact files, /words for words.html, 404.html for the rest, and the headers of `_headers`.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -8,6 +8,16 @@ const TYPE = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".
 /** `host.dir` can change while it runs, like a new deploy. `host.seen` has every request. `host.missing` breaks some files. */
 export async function startHost(dir, port) {
   const host = { dir, seen: [], missing: null, base: `http://localhost:${port}` };
+  /** The format of Cloudflare and Netlify: an address, then its headers on indented lines. */
+  const headers = (at) => {
+    const out = {};
+    let on = false;
+    for (const line of readFileSync(path.join(host.dir, "_headers"), "utf8").split("\n")) {
+      if (/^\S/.test(line)) on = line.endsWith("*") ? at.startsWith(line.slice(0, -1)) : at === line;
+      else if (on && line.trim()) out[line.slice(0, line.indexOf(":")).trim().toLowerCase()] = line.slice(line.indexOf(":") + 1).trim();
+    }
+    return out;
+  };
   const isFile = (f) => existsSync(f) && statSync(f).isFile();
   const listen = async () => {
     host.server = createServer((req, res) => {
@@ -16,7 +26,7 @@ export async function startHost(dir, port) {
       const file = path.join(host.dir, path.normalize(at));
       const found = host.missing?.test(at) ? undefined : [file, `${file.replace(/\/$/, "")}.html`, path.join(file, "index.html")].find(isFile);
       const send = found ?? path.join(host.dir, "404.html");
-      res.writeHead(found ? 200 : 404, { "content-type": at === "/api/content" ? "application/json" : (TYPE[path.extname(send)] ?? "application/octet-stream") });
+      res.writeHead(found ? 200 : 404, { "content-type": TYPE[path.extname(send)] ?? "application/octet-stream", ...headers(at) });
       res.end(readFileSync(send));
     });
     await new Promise((r) => host.server.listen(port, r));
