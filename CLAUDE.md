@@ -2,6 +2,8 @@
 
 Personal English practice for a Persian speaker, built around real work moments. Admin, web and mobile.
 
+A personal project: nothing is sold. One server has one owner, who sets it up. There are no learner accounts, so do not add sign-up, email or sign-in for learners. Admin stays on the owner's own computer or home network: never build for, or describe, an admin panel on the internet.
+
 - `apps/web`: Next.js. Learner app, `/admin`, `/api`. Read `apps/web/AGENTS.md` first: this Next.js version differs from older ones.
 - `apps/mobile`: Expo app for iOS and Android.
 - `apps/site`: the public website, saved as plain files. Read `apps/site/README.md` first.
