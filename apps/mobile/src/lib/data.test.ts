@@ -202,6 +202,67 @@ describe("mobile data", () => {
       await data.startContent(next);
       expect(next.get("situations", sit.id)?.text).toBe(sit.text);
     });
+    it.each(["text", "deck", "picture"])("keeps a card the learner changed when it leaves the content: %s", async (what) => {
+      const { s } = await open();
+      await data.startContent(s);
+      const c = s.all("cards")[0];
+      const pic = { id: "p1", data: "data:image/jpeg;base64,AA" };
+      const media = what === "picture" ? [{ id: "p1", side: "front" as const }] : [];
+      await data.changeCard(s, c.id, what === "deck" ? { name: "خودم" } : { id: c.deckId },
+        { front: what === "text" ? "متن من" : c.front, back: c.back, media }, media.length ? [pic] : []);
+      const mine = s.get("cards", c.id)!;
+      if (what === "deck") await data.removeDeck(s, c.deckId);
+      await data.applyContent(s, { ...DEFAULT_CONTENT, deck: [] }, "server");
+      expect(s.all("cards")).toEqual([mine]);
+      expect(s.all("decks").map((d) => d.id)).toEqual([mine.deckId]);
+      expect(s.all("media").map((m) => m.id)).toEqual(media.map((m) => m.id));
+    });
+
+    const backup = (s: Store) => parseBackup(JSON.stringify(data.exportAll(s)));
+    /** The owner changed one situation of the app and wrote one more. */
+    const owners = { ...DEFAULT_CONTENT, situation: [{ ...sit, text: "متن صاحب سرور" }, { ...second, id: "sit-owner" }] };
+    it("a backup from a device with a server loses nothing on a phone without one", async () => {
+      const a = (await open()).s;
+      await data.applyContent(a, owners, "server");
+      const { s, file } = await open();
+      await data.startContent(s, older);
+      await data.restoreAll(s, backup(a));
+      const again = (await open(file)).s;
+      await data.startContent(again);
+      expect(again.all("situations")).toEqual(a.all("situations"));
+      expect(again.all("cards")).toEqual(a.all("cards"));
+      // Asking for the hidden items adds what is missing and changes nothing else.
+      await data.showHiddenAgain(again);
+      for (const x of a.all("situations")) expect(again.get("situations", x.id)).toEqual(x);
+    });
+    it("a backup of the app's own older content gets the newer text at once, and later updates", async () => {
+      const a = (await open()).s;
+      await data.startContent(a, older);
+      const { s } = await open();
+      await data.startContent(s);
+      await data.restoreAll(s, backup(a));
+      expect(s.get("situations", sit.id)?.text).toBe(sit.text);
+      expect(s.get("situations", "sit-gone")).toBeUndefined();
+      expect(s.get("cache", "content")?.from).toBe("app");
+    });
+    it("a restore never changes the mark of a server's copy", async () => {
+      const a = (await open()).s;
+      await data.startContent(a);
+      const { s } = await open();
+      await data.applyContent(s, owners, "server");
+      await data.restoreAll(s, backup(a));
+      expect(s.get("cache", "content")).toMatchObject({ from: "server", value: { situation: [{ text: "متن صاحب سرور" }, {}] } });
+      expect(backup(s).contentFrom).toBeUndefined();
+    });
+    it("after deleting everything, an update brings no ready-made items until asked", async () => {
+      const { s } = await open();
+      await data.startContent(s, older);
+      await data.wipeAll(s);
+      await data.startContent(s);
+      expect([s.all("situations"), s.all("cards")]).toEqual([[], []]);
+      await data.showHiddenAgain(s);
+      expect(s.all("situations")).toHaveLength(DEFAULT_CONTENT.situation.length);
+    });
     it("a first start that cannot be saved is an error", async () => {
       const { s, ctl } = await open();
       ctl.failOn = "INSERT";
