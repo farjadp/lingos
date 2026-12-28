@@ -3,11 +3,10 @@
 import { nowIso, uid, type AiReply, type ChatMessage, type Published } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Mic, Square } from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Link, useRouter, useSearchParams } from "@/lib/nav";
 import { Suspense, useEffect, useRef, useState } from "react";
 import En from "@/components/En";
-import { ai, messageOf } from "@/lib/ai";
+import { ai, messageOf, VOICE_GOES } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { db } from "@/lib/db";
 import { usePartners } from "@/lib/partners";
@@ -135,7 +134,7 @@ function Conversation({ partner, chatId }: { partner: Published<"partner">; chat
       <p className="small">
         {canVoice()
           ? voice.live ? "هنگام ضبط، صدای تو را سرویس خود مرورگر به متن تبدیل می‌کند و ممکن است برای شرکت سازندهٔ مرورگر برود. LingOS صدا را ذخیره نمی‌کند."
-            : "صدای تو به سرور خودت می‌رود، با سرویسی که در ادمین انتخاب شده متن می‌شود و ذخیره نمی‌شود."
+            : VOICE_GOES.talk
           : "این مرورگر تبدیل صدا به متن ندارد. می‌توانی بنویسی یا از دیکتهٔ کیبورد استفاده کنی."}
       </p>
       {coach && (
