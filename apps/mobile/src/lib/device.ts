@@ -1,4 +1,5 @@
-import type { PartnerContent } from "@lingos/core";
+import type { AiService, OwnAi, PartnerContent } from "@lingos/core";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as Picker from "expo-image-picker";
@@ -11,22 +12,33 @@ import { Alert, Platform } from "react-native";
 /** Everything that touches the phone itself. The web branches are only for browser tests. */
 const web = Platform.OS === "web";
 
-// The server address and its key stay in the phone's secure storage. They never go into a backup.
-export interface Connection { address: string; key: string }
-const SLOT = "lingos-connection";
-export async function loadConnection(): Promise<Connection | null> {
-  try {
-    const raw = web ? localStorage.getItem(SLOT) : await SecureStore.getItemAsync(SLOT);
-    return raw ? (JSON.parse(raw) as Connection) : null;
-  } catch {
-    return null;
-  }
-}
-export async function saveConnection(c: Connection | null) {
-  if (web) return c ? localStorage.setItem(SLOT, JSON.stringify(c)) : localStorage.removeItem(SLOT);
-  if (c) await SecureStore.setItemAsync(SLOT, JSON.stringify(c));
-  else await SecureStore.deleteItemAsync(SLOT);
-}
+// The server address and all keys stay in the phone's secure storage. They never go into a backup.
+/** `agreed`: the AI services the learner allowed for this server. */
+export interface Connection { address: string; key: string; agreed?: AiService[] }
+/** The learner's own AI key. `agreed`: they said yes to sending requests to this service. */
+export type MyAi = OwnAi & { agreed?: boolean };
+const secret = <T,>(slot: string) => ({
+  async load(): Promise<T | null> {
+    try {
+      const raw = web ? localStorage.getItem(slot) : await SecureStore.getItemAsync(slot);
+      return raw ? (JSON.parse(raw) as T) : null;
+    } catch {
+      return null;
+    }
+  },
+  async save(v: T | null) {
+    if (web) return v ? localStorage.setItem(slot, JSON.stringify(v)) : localStorage.removeItem(slot);
+    // Not copied to another phone, even through a backup of the whole phone.
+    try {
+      if (v) await SecureStore.setItemAsync(slot, JSON.stringify(v), { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      else await SecureStore.deleteItemAsync(slot);
+    } catch {
+      throw new Error("حافظهٔ امن گوشی جواب نداد و چیزی عوض نشد. دوباره امتحان کن.");
+    }
+  },
+});
+export const savedConnection = secret<Connection>("lingos-connection");
+export const savedAi = secret<MyAi>("lingos-ai");
 
 const LANG = { US: "en-US", UK: "en-GB", AU: "en-AU" } as const;
 /** A voice from the phone. Nothing is sent by LingOS. */
@@ -35,12 +47,12 @@ export function speak(text: string, accent: PartnerContent["accent"] = "US", rat
   Speech.speak(text, { language: LANG[accent], rate });
 }
 
-export function ask(title: string, text: string, yes: string): Promise<boolean> {
+export function ask(title: string, text: string, yes: string, risky = true): Promise<boolean> {
   if (web) return Promise.resolve(window.confirm(`${title}\n${text}`));
   return new Promise((done) =>
     Alert.alert(title, text, [
       { text: "نه", style: "cancel", onPress: () => done(false) },
-      { text: yes, style: "destructive", onPress: () => done(true) },
+      { text: yes, style: risky ? "destructive" : "default", onPress: () => done(true) },
     ], { cancelable: true, onDismiss: () => done(false) }));
 }
 
@@ -78,22 +90,77 @@ function remove(uri: string) {
   }
 }
 
+const readBlob = (b: Blob) => new Promise<string>((done, fail) => {
+  const r = new FileReader();
+  r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
+  r.onerror = fail;
+  r.readAsDataURL(b);
+});
 /** The recording as a data URL. The file on the phone is removed at once. */
 export async function readRecording(uri: string): Promise<string> {
   if (web) {
     const b = await (await fetch(uri)).blob();
     URL.revokeObjectURL(uri);
-    return new Promise((done, fail) => {
-      const r = new FileReader();
-      r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
-      r.onerror = fail;
-      r.readAsDataURL(b);
-    });
+    return readBlob(b);
   }
   const f = new File(uri);
   const data = await f.base64();
   remove(uri);
   return `data:audio/m4a;base64,${data}`;
+}
+
+/** A sound this long is still small enough for the backup file. */
+const MAX_SOUND = 4_000_000;
+/** Phones name the same kind of sound in several ways. Browsers know this one. */
+export const soundData = (data: string) => data.replace(/^data:audio\/(x-)?m4a/, "data:audio/mp4");
+export async function pickSound(): Promise<string | null> {
+  const r = await Documents.getDocumentAsync({ type: "audio/*", copyToCacheDirectory: true });
+  if (r.canceled) return null;
+  const a = r.assets[0];
+  if ((a.size ?? 0) > MAX_SOUND) {
+    remove(a.uri);
+    throw new Error("این فایل صدا بزرگ است. حداکثر ۴ مگابایت انتخاب کن.");
+  }
+  if (web) return a.file ? readBlob(a.file) : null;
+  try {
+    const data = await new File(a.uri).base64();
+    const ext = a.name.split(".").pop()?.toLowerCase() ?? "";
+    return soundData(`data:${a.mimeType?.startsWith("audio/") ? a.mimeType : `audio/${ext === "mp3" ? "mpeg" : ext || "mp4"}`};base64,${data}`);
+  } finally {
+    remove(a.uri);
+  }
+}
+/** Plays a data URL. The phone's player needs a file, so there is one while it plays. Returns a way to stop. */
+export async function playSound(data: string, onEnd: (ok: boolean) => void): Promise<() => void> {
+  let file: File | undefined;
+  let ended = false;
+  let player: ReturnType<typeof createAudioPlayer> | undefined;
+  const end = (ok: boolean) => {
+    if (ended) return;
+    ended = true;
+    player?.remove();
+    if (file) remove(file.uri);
+    onEnd(ok);
+  };
+  try {
+    Speech.stop();
+    if (!web) {
+      const [, type, body] = /^data:audio\/([^;,]+)[^,]*,(.*)$/s.exec(data)!;
+      file = new File(Paths.cache, `sound-${Date.now()}.${({ mp4: "m4a", mpeg: "mp3", "x-wav": "wav" } as Record<string, string>)[type] ?? type}`);
+      file.create({ overwrite: true });
+      file.write(body, { encoding: "base64" });
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false });
+    }
+    player = createAudioPlayer(file?.uri ?? data);
+    player.addListener("playbackStatusUpdate", (s) => {
+      if (s.didJustFinish) end(true);
+      else if (s.error) end(false);
+    });
+    player.play();
+  } catch {
+    end(false);
+  }
+  return () => end(true);
 }
 
 export async function shareFile(name: string, text: string) {

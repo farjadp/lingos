@@ -44,4 +44,7 @@ next-env.d.ts
 .data/
 .expo/
 dist/
+# Made by `expo prebuild`
+apps/mobile/ios/
+apps/mobile/android/
 !.env.example

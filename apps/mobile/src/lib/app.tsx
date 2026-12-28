@@ -1,8 +1,8 @@
-import { allWords, callAi, DEFAULT_CONTENT, emptyBundle, parseBundle, partnerSchema, CUSTOM_PARTNER_ID,
-  type AiReply, type AiRequest, type AiTask, type ContentBundle, type Published } from "@lingos/core";
+import { aiConsent, aiServiceFor, allWords, askOwnAi, callAi, DEFAULT_CONTENT, emptyBundle, NO_VOICE, parseBundle, partnerSchema, CUSTOM_PARTNER_ID,
+  type AiReply, type AiRequest, type AiService, type AiTask, type ContentBundle, type Published } from "@lingos/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { applyContent } from "./data";
-import { loadConnection, saveConnection, type Connection } from "./device";
+import { ask, savedAi, savedConnection, type Connection, type MyAi } from "./device";
 import { openDriver } from "./driver";
 import { Store } from "./store";
 
@@ -11,6 +11,11 @@ interface App {
   connection: Connection | null;
   /** Save a new address and key. Returns true if content was loaded from it. */
   connect: (c: Connection | null) => Promise<boolean>;
+  /** Save which AI services the learner allows for this server. */
+  agree: (services: AiService[]) => Promise<void>;
+  /** The learner's own AI key. With it, requests go straight to the service. */
+  myAi: MyAi | null;
+  setMyAi: (a: MyAi | null) => Promise<void>;
 }
 const Ctx = createContext<App | null>(null);
 export function useApp(): App {
@@ -43,6 +48,7 @@ async function refresh(store: Store, address: string) {
 export function AppProvider({ children, loading, failed }: { children: ReactNode; loading: ReactNode; failed: ReactNode }) {
   const [store, setStore] = useState<Store | null>(null);
   const [connection, setConnection] = useState<Connection | null>(null);
+  const [myAi, putMyAi] = useState<MyAi | null>(null);
   const [error, setError] = useState(false);
   const started = useRef(false);
 
@@ -52,20 +58,38 @@ export function AppProvider({ children, loading, failed }: { children: ReactNode
     (async () => {
       const s = await Store.open(await openDriver());
       // The app opens with what is on the phone. The network never blocks it.
-      if (!s.get("cache", "content")) await applyContent(s, DEFAULT_CONTENT);
-      const c = await loadConnection();
+      if (!s.get("cache", "content")) {
+        // First start. An iPhone keeps saved keys after the app is deleted, so old ones are removed here.
+        // The app must open even when the secure storage does not answer.
+        await Promise.allSettled([savedConnection.save(null), savedAi.save(null)]);
+        await applyContent(s, DEFAULT_CONTENT);
+      }
+      const c = await savedConnection.load();
       setConnection(c);
+      putMyAi(await savedAi.load());
       setStore(s);
       if (c) refresh(s, c.address).catch(() => {});
     })().catch(() => setError(true));
   }, []);
 
   const connect = useCallback(async (c: Connection | null) => {
-    await saveConnection(c);
-    setConnection(c);
+    // A yes belongs to one server. It stays when only the key changes.
+    const next = c && c.address === connection?.address ? { ...c, agreed: connection.agreed } : c;
+    await savedConnection.save(next);
+    setConnection(next);
     return !!c && !!store && refresh(store, c.address);
-  }, [store]);
-  const value = useMemo(() => (store ? { store, connection, connect } : null), [store, connection, connect]);
+  }, [store, connection]);
+  const agree = useCallback(async (agreed: AiService[]) => {
+    if (!connection) return;
+    const next = { ...connection, agreed };
+    await savedConnection.save(next);
+    setConnection(next);
+  }, [connection]);
+  const setMyAi = useCallback(async (a: MyAi | null) => {
+    await savedAi.save(a);
+    putMyAi(a);
+  }, []);
+  const value = useMemo(() => (store ? { store, connection, connect, agree, myAi, setMyAi } : null), [store, connection, connect, agree, myAi, setMyAi]);
 
   if (error) return failed;
   if (!value) return loading;
@@ -94,12 +118,47 @@ export function usePartners(): Published<"partner">[] {
   return own.success ? [...partner, { id: CUSTOM_PARTNER_ID, ...own.data }] : partner;
 }
 
+export const NO_AI = "هنوز کلید هوش مصنوعی نداری. از «بیشتر» و بعد «تنظیمات و داده»، کلید خودت را وارد کن.";
+const NO_YES = "چیزی فرستاده نشد. بدون هوش مصنوعی هم مرور، تمرین و واژه‌ها کار می‌کنند.";
+
+/** Finds out which AI service will get the request and asks the learner once for each one. Throws on a no. */
+export function useConsent() {
+  const { connection, agree, myAi, setMyAi } = useApp();
+  return useCallback(async (task: AiTask): Promise<AiService> => {
+    const allow = async (service: AiService, address?: string) => {
+      const { title, text } = aiConsent(service, address);
+      if (!(await ask(title, text, "اجازه می‌دهم", false))) throw new Error(NO_YES);
+    };
+    // The learner's own key comes before the server.
+    if (myAi) {
+      if (task === "transcribe" && myAi.service === "anthropic") throw new Error(NO_VOICE);
+      if (!myAi.agreed) {
+        await allow(myAi.service);
+        await setMyAi({ ...myAi, agreed: true });
+      }
+      return myAi.service;
+    }
+    if (!connection) throw new Error(NO_AI);
+    const service = await aiServiceFor(task, { base: connection.address, accessKey: connection.key || undefined });
+    if (connection.agreed?.includes(service)) return service;
+    await allow(service, connection.address);
+    await agree([...(connection.agreed ?? []), service]);
+    return service;
+  }, [connection, agree, myAi, setMyAi]);
+}
+
+/** Every AI request of the app goes through here. `agreed`: the service the learner has just said yes to. */
 export function useAi() {
-  const { connection } = useApp();
-  return useCallback(async <T extends AiTask>(task: T, body: AiRequest<T>): Promise<AiReply<T>> => {
-    if (!connection) throw new Error("هنوز به سرور وصل نیستی. از «بیشتر» و بعد «تنظیمات و داده»، نشانی سرور و کلید را وارد کن.");
-    return callAi(task, body, { base: connection.address, accessKey: connection.key || undefined });
-  }, [connection]);
+  const { connection, myAi, setMyAi } = useApp();
+  const consent = useConsent();
+  return useCallback(async <T extends AiTask>(task: T, body: AiRequest<T>, agreed?: AiService): Promise<AiReply<T>> => {
+    const service = agreed ?? await consent(task);
+    if (myAi) {
+      if (service !== myAi.service) throw new Error("سرویس هوش مصنوعی همین حالا عوض شد و چیزی فرستاده نشد. دوباره بزن.");
+      return askOwnAi(myAi, task, body, (o) => setMyAi({ ...o, agreed: true }));
+    }
+    return callAi(task, body, { base: connection?.address, accessKey: connection?.key || undefined, service });
+  }, [connection, consent, myAi, setMyAi]);
 }
 
 export const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message : "انجام نشد. دوباره امتحان کن.");

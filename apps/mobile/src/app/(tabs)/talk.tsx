@@ -9,7 +9,7 @@ import { Any, Btn, Card, Field, Fold, H1, H2, Items, Lead, Notice, Problem, Row,
 
 export default function Talk() {
   const s = useStore();
-  const { connection } = useApp();
+  const { connection, myAi } = useApp();
   const partners = usePartners();
   const { error, run } = useJob();
   const [open, setOpen] = useState("");
@@ -24,10 +24,10 @@ export default function Talk() {
   return (
     <Screen>
       <View><H1>با کی حرف می‌زنی؟</H1><Lead>همه شخصیت ساختگی‌اند و جواب‌ها را هوش مصنوعی می‌سازد. گفت‌وگو روی همین گوشی ذخیره می‌شود.</Lead></View>
-      {!connection && (
+      {!connection && !myAi && (
         <>
-          <Notice>برای گفت‌وگو باید به سرور خودت وصل شوی. مرور، تمرین و واژه‌نامه بدون سرور هم کار می‌کنند.</Notice>
-          <Btn kind="ghost" onPress={() => router.push("/settings")}>وارد کردن نشانی سرور</Btn>
+          <Notice>برای گفت‌وگو کلید هوش مصنوعی خودت لازم است. مرور، تمرین و واژه‌نامه بدون آن هم کار می‌کنند.</Notice>
+          <Btn kind="ghost" onPress={() => router.push("/settings")}>وارد کردن کلید</Btn>
         </>
       )}
       <Problem>{error}</Problem>

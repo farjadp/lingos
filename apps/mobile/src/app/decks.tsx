@@ -1,4 +1,4 @@
-import { cardLabel, cardSearch, cardTags, dateLabel, fa, matches, plainText, ROWS, type Card as CardRow } from "@lingos/core";
+import { cardLabel, cardSearch, cardTags, dateLabel, fa, matches, mediaLabel, plainText, ROWS, type Card as CardRow } from "@lingos/core";
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -28,7 +28,7 @@ export default function Decks() {
       <Items>{l.slice(0, inside).map((c) => (
         <View key={c.id}>
           <Rich bold>{c.front || cardLabel(c)}</Rich>
-          <Rich>{c.back}</Rich>
+          <Rich>{c.back || mediaLabel(c.media, "back")}</Rich>
           <Row between>
             <T muted small>{c.fsrs.state === 0 ? "هنوز مرور نشده" : `مرور بعدی: ${dateLabel(c.due)}`}{c.tags?.length ? ` · ${c.tags.map((t) => `#${t}`).join(" ")}` : ""}</T>
             <Row>

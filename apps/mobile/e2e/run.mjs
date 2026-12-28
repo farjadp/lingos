@@ -30,12 +30,22 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  br = await chromium.launch({ args: ["--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  // The tests make no sound. The browser flag does not cover the computer's own reading voice.
+  const open = br.newContext.bind(br);
+  br.newContext = async (o) => {
+    const c = await open(o);
+    await c.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
+    return c;
+  };
   const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
   ctx.setDefaultTimeout(8000);
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
-  p.on("dialog", (d) => d.accept());
+  /** Questions the app asked, and the next answer. */
+  const asked = [];
+  let answer = true;
+  p.on("dialog", (d) => { asked.push(d.message()); return answer ? d.accept() : d.dismiss(); });
   const shot = (name) => shots && p.waitForTimeout(400).then(() => p.screenshot({ path: path.join(shots, `m-${name}.png`) }));
   const btn = (t) => p.getByRole("button", { name: t, exact: true }).filter({ visible: true }).first();
   const see = (t) => p.getByText(t).filter({ visible: true }).first().waitFor();
@@ -47,6 +57,27 @@ try {
     return Object.fromEntries(Object.entries(d).map(([t, rows]) => [t, Object.values(rows).map((r) => JSON.parse(r))]));
   });
 
+  // One short tone, so the sound tests need no file in the repository.
+  const wav = () => {
+    const b = Buffer.alloc(44 + 8000);
+    b.write("RIFF"); b.writeUInt32LE(36 + 8000, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(8000, 40);
+    for (let i = 0; i < 8000; i++) b[44 + i] = 128 + Math.round(60 * Math.sin(i / 3));
+    return b;
+  };
+  /** Select a part of a rich field, as a finger does. */
+  const chooseIn = async (label, part) => {
+    await box(label).evaluate((el, part) => {
+      el.focus();
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const i = n.data.indexOf(part);
+        if (i >= 0) return getSelection().setBaseAndExtent(n, i, n, i + part.length);
+      }
+      throw new Error(`no ${part}`);
+    }, part);
+    await p.waitForTimeout(100);
+  };
   /** Longer than the short time in which a new button ignores taps. */
   const settle = () => p.waitForTimeout(450);
 
@@ -79,8 +110,8 @@ try {
   await btn("نمونه را نشان بده").click();
   await see(sample);
   await btn("یک نکته بگو").click();
-  await see("هنوز به سرور وصل نیستی");
-  ok("AI without a server: clear message, nothing sent", ai.seen.length === 0);
+  await see("هنوز کلید هوش مصنوعی نداری");
+  ok("AI without a key or a server: clear message, nothing sent", ai.seen.length === 0);
   await box("بازنویسی").fill("We need one more week.");
   await btn("برای بعد نگه دار (اختیاری)").click();
   await box("عبارتی که می‌خواهی یادت بماند (اختیاری)").fill("one more week");
@@ -183,7 +214,7 @@ try {
   await go("/chat?partner=p-maya");
   await box("جواب تو").fill("We need more one week.");
   await btn("ارسال").click();
-  await see("هنوز به سرور وصل نیستی");
+  await see("هنوز کلید هوش مصنوعی نداری");
   ok("chat without a server: message shown, text kept", (await box("جواب تو").inputValue()) === "We need more one week." && !(await db()).chats?.length);
 
   // ---------- Server ----------
@@ -211,10 +242,23 @@ try {
   await a0.click(".savebar button");
   await a0.waitForSelector("text=ذخیره شد");
 
+  // ---------- Consent before the first AI request ----------
+  const about = () => asked.filter((t) => t.includes("OpenAI")).length;
+  answer = false;
+  const none = ai.seen.length + ai.voice.length;
+  await go("/capture");
+  await btn("با صدا بگو، فارسی").click();
+  await see("چیزی فرستاده نشد");
+  ok("a no before speaking starts no recording", await gone("پایان ضبط") && about() === 1);
   await go("/chat?partner=p-maya");
   await box("جواب تو").fill("We need more one week.");
   await btn("ارسال").click();
+  await see("چیزی فرستاده نشد");
+  ok("a no sends nothing and keeps the text", about() === 2 && ai.seen.length + ai.voice.length === none && (await box("جواب تو").inputValue()) === "We need more one week.");
+  answer = true;
+  await btn("ارسال").click();
   await see("Got it. What changed?");
+  ok("the question names the service and the server", about() === 3 && asked.at(-1).includes(SERVER));
   await see("بگو: We need one more week.");
   await btn("نکتهٔ مربی").click();
   await see("عدد قبل از more می‌آید.");
@@ -232,10 +276,19 @@ try {
   // ---------- The learner's own words ----------
   await go("/add-word");
   await box("واژه یا عبارت انگلیسی").fill("workaround");
-  await box("معنی فارسی").fill("راه‌حل موقت");
+  await box("معنی فارسی، با ویرگول جدا کن").fill("راه‌حل موقت");
+  await chooseIn("معنی فارسی، با ویرگول جدا کن", "راه‌حل");
+  await btn("هایلایت").click();
+  await btn("زرد").click();
+  await box("برچسب‌ها (اختیاری)").fill("کار");
+  await shot("add-word");
   await btn("افزودن واژه").click();
   await see("«workaround» اضافه شد");
-  await p.getByText("چند واژه با هم").filter({ visible: true }).first().click();
+  ok("a new word gets its card at once, with marks and tags", (await db()).cards.some((c) => c.front === "==راه‌حل== موقت" && c.back === "workaround" && c.tags[0] === "کار" && c.sourceId.startsWith("my-")));
+  await btn("نوع: واژه").click();
+  await p.waitForTimeout(400);
+  await shot("kinds");
+  await p.getByRole("radio", { name: "چند واژه با هم" }).click();
   await box("هر واژه در یک خط، بعد معنی‌اش").fill("scope: دامنهٔ کار\nfollow up: پیگیری کردن\nnothing");
   await see("خط ۳");
   await shot("add-words");
@@ -272,6 +325,15 @@ try {
   await see("Could we meet tomorrow?");
   ok("AI translation works", ai.seen.length === n1 + 1);
 
+  ok("the learner is asked once for a service, not every time", about() === 3);
+  await go("/settings");
+  await box("کلید دسترسی").fill(KEY);
+  await btn("ذخیره و وصل شدن").click();
+  await see("وصل شد و محتوای تازه آمد.");
+  await shot("consent");
+  await btn("پس گرفتن اجازه").click();
+  await see("اجازه پس گرفته شد");
+
   // ---------- Photo ----------
   const pick = async () => {
     const chooser = p.waitForEvent("filechooser");
@@ -286,6 +348,7 @@ try {
   ok("photo waits for a click", ai.seen.length === n2);
   await btn("ارسال عکس").click();
   await see("یک کتری روی اجاق.");
+  ok("after taking it back, the app asks again", about() === 4);
   ok("photo is sent as a small JPEG", ai.seen.at(-1).includes("data:image/jpeg;base64,"));
   await shot("photo");
   await btn("فعلاً نه").click();
@@ -319,13 +382,12 @@ try {
   await btn("کارت تازه در گزارش").click();
   const chosen = async (label, text, part) => {
     await box(label).fill(text);
-    await box(label).evaluate((el, [i, n]) => { el.focus(); el.setSelectionRange(i, i + n); }, [text.indexOf(part), part.length]);
-    await p.keyboard.press("Shift");
-    await p.waitForTimeout(100);
+    await chooseIn(label, part);
   };
   await box("روی کارت").fill("سلام");
   await chosen("پشت کارت", "Hello there", "Hello");
   await btn("پررنگ").click();
+  await btn("تصویر، صدا و بیشتر").click();
   const picture = p.waitForEvent("filechooser");
   await btn("افزودن تصویر").click();
   await (await picture).setFiles(path.join(import.meta.dirname, "../assets/icon.png"));
@@ -337,7 +399,8 @@ try {
   d = await db();
   let hello = d.cards.find((c) => c.back === "**Hello** there");
   ok("a card with a mark, a picture and a tag", hello?.media.length === 1 && hello.media[0].side === "back" && d.media.length === 1 && hello.tags[0] === "سلام و احوال");
-  await p.getByText("جای خالی").filter({ visible: true }).first().click();
+  await btn("نوع: ساده").click();
+  await p.getByRole("radio", { name: "جای خالی" }).click();
   await chosen("جمله", "We need to iron out the details.", "iron out");
   await btn("جای خالی").click();
   await see("We need to […] the details.");
@@ -345,17 +408,83 @@ try {
   await btn("افزودن کارت").click();
   await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).front.includes("[…]")));
   await go(`/card?id=${hello.id}`);
-  await box("پشت کارت").fill("Hello");
+  await box("پشت کارت").fill("Hey");
   await btn("ذخیرهٔ تغییر").click();
-  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === "Hello"));
+  await p.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === "**Hey**"));
   await go("/decks");
   d = await db();
-  ok("card goes to the new deck", d.cards.find((c) => c.back === "Hello").deckId === d.decks.find((x) => x.name === "گزارش").id);
+  ok("card goes to the new deck", d.cards.find((c) => c.back === "**Hey**").deckId === d.decks.find((x) => x.name === "گزارش").id);
   await shot("decks");
   await btn("گزارش").click();
   await btn("حذف دسته").click();
   await p.waitForFunction((n) => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).decks).length === n - 1, d.decks.length);
   ok("deleting a deck removes its cards and pictures", (await db()).cards.length < d.cards.length && !(await db()).media?.length);
+
+  // The full editor: colours, lists, raised text, a sound file and a recording.
+  await go("/card");
+  await chosen("روی کارت", "قید زمان", "زمان");
+  await btn("رنگ متن").click();
+  await btn("قرمز").click();
+  await box("پشت کارت").click();
+  await p.keyboard.type("Say:");
+  await p.keyboard.press("Enter");
+  await btn("فهرست نقطه‌ای").click();
+  await p.keyboard.type("by Friday");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("on the 2nd");
+  await chooseIn("پشت کارت", "Friday");
+  await btn("هایلایت").click();
+  await shot("card-colours");
+  await btn("سبز").click();
+  await chooseIn("پشت کارت", "nd");
+  await btn("تصویر، صدا و بیشتر").click();
+  await btn("بالانویس").click();
+  const audio = p.waitForEvent("filechooser");
+  await btn("افزودن فایل صدا").click();
+  await (await audio).setFiles({ name: "a.wav", mimeType: "audio/wav", buffer: wav() });
+  await btn("پخش صدا").waitFor();
+  const sent = ai.voice.length;
+  await btn("ضبط صدا برای کارت").click();
+  await btn("پایان ضبط").waitFor();
+  await p.waitForTimeout(900);
+  await btn("پایان ضبط").click();
+  await p.waitForFunction(() => [...document.querySelectorAll("[role=button]")].filter((x) => x.textContent === "پخش صدا").length === 2);
+  await shot("card-full");
+  const fits = await box("پشت کارت").evaluate((el) => el.getBoundingClientRect().bottom <= el.parentElement.parentElement.getBoundingClientRect().bottom);
+  ok("the field grows with its text", fits);
+  ok("the phone field shows formatting, never the signs", !(await box("پشت کارت").innerText()).includes("%") && (await box("پشت کارت").locator("li").count()) === 2);
+  await btn("افزودن کارت").click();
+  await see("کارت اضافه شد");
+  d = await db();
+  const full = d.cards.find((c) => c.back.startsWith("Say:"));
+  ok("colour, list, raised text and highlight are saved", full?.front === "قید %r%زمان%r%" && full.back === "Say:\n• by %G%Friday%G%\n• on the 2%^%nd%^%");
+  ok("a sound file and a recording stay on the phone", full.media.length === 2 && full.media.every((m) => m.kind === "audio" && m.side === "back") && d.media.length === 2 && d.media.every((m) => m.data.startsWith("data:audio/")) && ai.voice.length === sent);
+  ok("the fields are empty for the next card", (await box("پشت کارت").innerText()).trim() === "" && (await box("روی کارت").innerText()).trim() === "");
+  await go(`/card?id=${full.id}`);
+  await box("پشت کارت").locator("li").first().waitFor();
+  await btn("ذخیرهٔ تغییر").click();
+  await p.waitForFunction(() => !location.search);
+  const kept = (await db()).cards.find((c) => c.id === full.id);
+  ok("opening and saving changes nothing", kept.front === full.front && kept.back === full.back && kept.due === full.due && JSON.stringify(kept.fsrs) === JSON.stringify(full.fsrs) && JSON.stringify(kept.media) === JSON.stringify(full.media));
+  // For a moment this is the only card, so the review opens on it.
+  await p.evaluate((id) => {
+    const all = JSON.parse(localStorage.getItem("lingos-mobile"));
+    for (const k of Object.keys(all.cards)) if (k !== id) delete all.cards[k];
+    window.name = localStorage.getItem("lingos-mobile");
+    localStorage.setItem("lingos-mobile", JSON.stringify(all));
+  }, full.id);
+  await go("/review");
+  await btn("پاسخ را نشان بده").waitFor();
+  await settle();
+  await btn("پاسخ را نشان بده").click();
+  await btn("پخش صدا").waitFor();
+  await settle();
+  await shot("review-full");
+  await btn("پخش صدا").click();
+  await btn("توقف صدا").waitFor();
+  await btn("توقف صدا").waitFor({ state: "detached" });
+  ok("the sound plays in review to its end", await gone("این صدا روی این گوشی پخش نشد."));
+  await p.evaluate(() => localStorage.setItem("lingos-mobile", window.name));
   await go("/errors");
   await btn("ترتیب عدد").click();
   await btn("ویرایش").click();
@@ -395,7 +524,8 @@ try {
 
   await btn("پاک کردن دادهٔ این گوشی").click();
   await see("همه چیز از این گوشی پاک شد.");
-  ok("wipe leaves nothing", !(await db()).cards.length && !(await db()).messages.length);
+  ok("wipe leaves nothing", !(await db()).cards.length && !(await db()).messages.length
+    && await p.evaluate(() => localStorage.getItem("lingos-connection") === null) && (await box("نشانی سرور").inputValue()) === "");
   const restore = async (f) => {
     const ch = p.waitForEvent("filechooser");
     await btn("بازیابی از فایل").click();
@@ -428,6 +558,97 @@ try {
     if (wide.length) bad.push(`${u}(${wide})`);
   }
   ok(`nothing is cut at the sides ${bad.join(" ")}`, bad.length === 0);
+
+  // ---------- The learner's own AI key, with no server ----------
+  {
+    const OWN = "sk-own-key-0123456789";
+    const cx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
+    const k = await cx.newPage();
+    k.setDefaultTimeout(8000);
+    k.on("pageerror", (e) => errs.push(`own key ${e.message}`));
+    const said = [];
+    let yes = false;
+    k.on("dialog", (x) => { said.push(x.message()); return yes ? x.accept() : x.dismiss(); });
+    /** Everything that leaves the phone. */
+    const out = [];
+    await cx.route((u) => u.origin !== M, async (r) => {
+      const q = r.request();
+      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*, authorization" };
+      if (q.method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
+      out.push({ url: q.url(), auth: q.headers().authorization, body: q.postDataBuffer()?.toString("latin1") ?? "" });
+      const json = (status, body) => r.fulfill({ status, headers: cors, contentType: "application/json", body: JSON.stringify(body) });
+      if (q.headers().authorization !== `Bearer ${OWN}`) return json(401, {});
+      if (q.url().endsWith("/models")) return json(200, { data: ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-transcribe"].map((id) => ({ id })) });
+      if (q.url().includes("anthropic.com")) return json(200, { data: [{ id: "claude-opus-5-6" }, { id: "claude-sonnet-5-6" }] });
+      if (q.url().endsWith("/audio/transcriptions")) return json(200, { text: "We need more one week." });
+      return json(200, { choices: [{ message: { content: JSON.stringify({ reply: "Got it. What changed?", correction: null }) } }] });
+    });
+    const tap = (t) => k.getByRole("button", { name: t, exact: true }).filter({ visible: true }).first().click();
+    const sees = (t) => k.getByText(t).filter({ visible: true }).first().waitFor();
+    const field = (l) => k.getByLabel(l, { exact: true }).filter({ visible: true }).locator("visible=true").first();
+    const stored = () => k.evaluate(() => JSON.parse(localStorage.getItem("lingos-ai")));
+    const pic = (name) => shots && k.waitForTimeout(400).then(() => k.screenshot({ path: path.join(shots, `m-${name}.png`) }));
+
+    await k.goto(`${M}/talk`);
+    await sees("کلید هوش مصنوعی خودت لازم است");
+    await pic("own-none");
+    await tap("وارد کردن کلید");
+    await field("کلید API").fill("sk-wrong-key-0123456789");
+    await tap("بررسی و ذخیره");
+    await sees("کلید پذیرفته نشد");
+    ok("a wrong key is not saved", (await stored()) === null);
+    await field("کلید API").fill(OWN);
+    await tap("بررسی و ذخیره");
+    await sees("کلید درست بود و ذخیره شد.");
+    ok("a good key is saved and never shown again", (await stored()).key === OWN && (await field("کلید API").inputValue()) === "" && !(await k.content()).includes(OWN));
+    ok("checking a key sends only the key", out.length === 2 && out.every((x) => x.url === "https://api.openai.com/v1/models" && !x.body));
+    await pic("own-key");
+
+    await k.goto(`${M}/chat?partner=p-maya`);
+    await field("جواب تو").fill("We need more one week.");
+    await tap("ارسال");
+    await sees("چیزی فرستاده نشد");
+    ok("own key: a no sends nothing", out.length === 2 && said.length === 1 && said[0].includes("مستقیم") && !said[0].includes("سرور"));
+    yes = true;
+    await tap("ارسال");
+    await sees("Got it. What changed?");
+    ok("own key: the chat goes straight to the service", out.length === 3 && out[2].url === "https://api.openai.com/v1/chat/completions" && out[2].body.includes("gpt-6.2-sol"));
+    await pic("own-chat");
+    await k.goto(`${M}/capture`);
+    await tap("با صدا بگو، فارسی");
+    await k.waitForTimeout(1200);
+    await tap("پایان ضبط");
+    await k.waitForFunction(() => [...document.querySelectorAll("textarea,input")].some((x) => x.value === "We need more one week."));
+    ok("own key: speech becomes text, asked once in all", out.length === 4 && out[3].body.includes('filename="voice.') && said.length === 2);
+
+    await k.goto(`${M}/settings`);
+    const saving = k.waitForEvent("download");
+    await tap("گرفتن فایل پشتیبان");
+    const f = path.join(tmp, "own.json");
+    await (await saving).saveAs(f);
+    ok("the key is not in the backup", !readFileSync(f, "utf8").includes(OWN));
+    await tap("پس گرفتن اجازه");
+    await sees("اجازه پس گرفته شد");
+    ok("the yes can be taken back", (await stored()).agreed === false);
+    await k.getByRole("radio", { name: /Claude/ }).click();
+    await field("کلید API").fill(OWN);
+    await tap("بررسی و ذخیره");
+    await sees("کلید درست بود و ذخیره شد.");
+    await k.setViewportSize({ width: 360, height: 740 });
+    ok("the key card fits a narrow phone", await k.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await pic("own-claude");
+    await k.goto(`${M}/capture`);
+    const asks = said.length;
+    await tap("با صدا بگو، فارسی");
+    await sees("Claude صدا نمی‌گیرد");
+    ok("Claude: the microphone says why and asks nothing", said.length === asks && out.every((x) => !x.url.includes("anthropic") || !x.body));
+    await k.goto(`${M}/settings`);
+    await tap("پاک کردن دادهٔ این گوشی");
+    await sees("همه چیز از این گوشی پاک شد.");
+    ok("wipe removes the key too", (await stored()) === null);
+    ok("nothing else left the phone", out.every((x) => /^https:\/\/api\.(openai|anthropic)\.com\//.test(x.url)));
+    await cx.close();
+  }
 
   // ---------- A thousand words, on a phone with no server ----------
   const L = await (await br.newContext({ viewport: { width: 390, height: 844 } })).newPage();

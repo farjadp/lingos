@@ -17,9 +17,11 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  br = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  br = await chromium.launch({ args: ["--mute-audio", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
+    // The tests make no sound. The browser flag does not cover the computer's own reading voice.
+    await ctx.addInitScript(() => { SpeechSynthesis.prototype.speak = () => {}; });
     ctx.setDefaultTimeout(8000);
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
@@ -369,20 +371,28 @@ try {
   await p.goto(`${B}/words`);
   await p.fill("#q", "workaround");
   await p.click("text=خودت اضافه‌اش کن");
-  await p.waitForSelector("#headword");
-  ok("the search text is already in the form", (await p.inputValue("#headword")) === "workaround");
-  await p.fill("#fa", "راه‌حل موقت");
+  await p.waitForSelector("#back");
+  ok("the search text is already in the form", (await p.innerText("#back")).trim() === "workaround");
+  await p.click("#front");
+  await p.keyboard.type("راه‌حل موقت");
+  await p.keyboard.press("ControlOrMeta+a");
+  await p.getByRole("button", { name: "پررنگ", exact: true }).click();
+  await p.fill("#tags", "کار");
   await p.click("button:has-text('افزودن واژه')");
   await p.waitForSelector("text=اضافه شد");
   await shot(p, "web-add-word");
-  await p.click("text=چند واژه با هم");
+  ok("a new word gets its card at once, with marks and tags", await p.evaluate(() => new Promise((r) => {
+    const q = indexedDB.open("lingos");
+    q.onsuccess = () => { const c = q.result.transaction("cards").objectStore("cards").getAll(); c.onsuccess = () => { q.result.close(); r(c.result.some((x) => x.front === "**راه‌حل موقت**" && x.back === "workaround" && x.tags[0] === "کار" && x.sourceId.startsWith("my-"))); }; };
+  })));
+  await p.selectOption("#kind", "many");
   await p.fill("#many", "scope: دامنهٔ کار\nfollow up - پیگیری کردن - I will follow up.\nworkaround: تکراری\nnothing");
   await p.waitForSelector("text=خط ۴");
   await shot(p, "web-add-words");
   await p.click("button:has-text('افزودن ۲ واژه')");
   await p.waitForSelector("text=۲ واژه اضافه شد");
   await p.goto(`${B}/words/new?more=1`);
-  ok("own words come first", ["workaround", "scope", "follow up"].includes(await p.innerText("main h1")));
+  ok("own words come first", ["scope", "follow up"].includes(await p.innerText("main h1")));
   await p.goto(`${B}/words`);
   await p.fill("#q", "");
   await p.selectOption("select", "واژه‌های من");
@@ -393,7 +403,7 @@ try {
   const withCard = await count("cards");
   await shot(p, "web-my-word");
   await p.click("text=ویرایش");
-  await p.fill("#fa", "محدودهٔ پروژه");
+  await p.fill("#front", "محدودهٔ پروژه");
   await p.click("text=ذخیرهٔ تغییر");
   await p.locator(".fold", { hasText: "محدودهٔ پروژه" }).waitFor();
   await p.locator(".fold-head", { hasText: "scope" }).click();
@@ -419,31 +429,33 @@ try {
   const tool = (name) => p.getByRole("button", { name, exact: true }).click();
   await p.goto(`${B}/decks`);
   await p.locator("a.btn", { hasText: "کارت تازه" }).first().click();
+  await p.waitForSelector("#front");
   await p.click("#front");
   await p.keyboard.type("یک هفته مهلت بخواه");
   await p.keyboard.press("Enter");
   await p.keyboard.type("محترمانه");
   await chooseText("front", "مهلت");
   await tool("هایلایت");
+  await tool("زرد");
   await p.click("#back");
   await p.keyboard.type("Could we push it back a week?");
   await chooseText("back", "push it back");
   await tool("پررنگ");
   await chooseText("back", "a week");
-  await p.keyboard.press("Control+u");
+  await p.keyboard.press("ControlOrMeta+u");
   await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
   await p.fill("#tags", "جلسه، مهلت");
-  await p.click("text=دوطرفه");
+  await p.selectOption("#kind", "both");
   await p.waitForSelector("text=۲ کارت ساخته می‌شود");
   await shot(p, "web-card");
   await p.focus("#back");
-  await p.keyboard.press("Control+Enter");
+  await p.keyboard.press("ControlOrMeta+Enter");
   await p.waitForSelector("text=۲ کارت اضافه شد");
   let made = (await rows("cards")).filter((c) => c.tags?.includes("جلسه"));
   ok("marks are saved, both directions", made.length === 2 && made.some((c) => c.front === "یک هفته ==مهلت== بخواه\nمحترمانه" && c.back === "Could we **push it back** __a week__?") && made.some((c) => c.back.startsWith("یک هفته")));
   ok("a pinned field and the tags stay", (await p.innerText("#front")).startsWith("یک هفته") && (await p.innerText("#back")).trim() === "" && (await p.inputValue("#tags")) === "جلسه، مهلت");
   await p.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
-  await p.click("text=جای خالی");
+  await p.selectOption("#kind", "cloze");
   await p.fill("#front", "");
   await p.click("#front");
   await p.keyboard.type("We need to iron out the details by Friday.");
@@ -468,7 +480,7 @@ try {
   ok("each blank is a card, with one small picture", made.length === 2 && made.some((c) => c.back === "We need to ==iron out== the details by Friday.") && (await rows("media")).length === 1 && (await rows("media"))[0].data.startsWith("data:image/jpeg"));
   await p.goto(`${B}/decks/card?id=${made[0].id}`);
   await p.click("#back");
-  await p.keyboard.press("Control+a");
+  await p.keyboard.press("ControlOrMeta+a");
   await p.keyboard.type("<b>changed</b> text");
   await p.fill("#tags", "");
   await p.click("text=ذخیرهٔ تغییر");
@@ -487,6 +499,64 @@ try {
   }
   for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
   ok("the picture goes with its last card", (await count("media")) === 0);
+
+  // Colours, lists, raised text and sound. An older card opens and saves without a change.
+  // One short tone, so the sound tests need no file in the repository.
+  const wav = () => {
+    const b = Buffer.alloc(44 + 8000);
+    b.write("RIFF"); b.writeUInt32LE(36 + 8000, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+    b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(8000, 40);
+    for (let i = 0; i < 8000; i++) b[44 + i] = 128 + Math.round(60 * Math.sin(i / 3));
+    return b;
+  };
+  await p.goto(`${B}/decks/card`);
+  await p.selectOption("#kind", "basic");
+  await p.fill("#tags", "");
+  await p.click("#front");
+  await p.keyboard.type("قید زمان");
+  await chooseText("front", "زمان");
+  await tool("رنگ متن");
+  await tool("قرمز");
+  await p.click("#back");
+  await p.keyboard.type("Say:");
+  await p.keyboard.press("Enter");
+  await tool("فهرست نقطه‌ای");
+  await p.keyboard.type("by Friday");
+  await p.keyboard.press("Enter");
+  await p.keyboard.type("on the 2nd");
+  await chooseText("back", "nd");
+  await tool("بالانویس");
+  await chooseText("back", "Friday");
+  await tool("هایلایت");
+  await tool("سبز");
+  await p.setInputFiles('input[aria-label="صدای کارت"]', { name: "a.wav", mimeType: "audio/wav", buffer: wav() });
+  await p.waitForSelector(".thumbs audio");
+  const heardBefore = ai.voice.length;
+  await tool("ضبط صدا برای کارت");
+  await p.waitForTimeout(700);
+  await shot(p, "web-card-full");
+  await tool("پایان ضبط صدای کارت");
+  await p.waitForFunction(() => document.querySelectorAll(".thumbs audio").length === 2);
+  await p.click("button:has-text('افزودن کارت')");
+  await p.waitForSelector("text=کارت اضافه شد");
+  const full = (await rows("cards")).find((c) => c.back.startsWith("Say:"));
+  const sounds = await rows("media");
+  ok("colour, list, raised text and highlight are saved", full?.front === "قید %r%زمان%r%" && full.back === "Say:\n• by %G%Friday%G%\n• on the 2%^%nd%^%");
+  ok("a sound file and a recording stay on the device", full.media.length === 2 && full.media.every((m) => m.kind === "audio" && m.side === "back") && sounds.length === 2 && sounds.every((m) => m.data.startsWith("data:audio/")) && ai.voice.length === heardBefore);
+  await p.goto(`${B}/decks/card?id=${full.id}`);
+  await p.waitForSelector("#back li");
+  ok("the editor shows formatting, never the signs", !(await p.innerText("#back")).includes("%") && !(await p.innerText("#front")).includes("%"));
+  await p.click("text=ذخیرهٔ تغییر");
+  await p.waitForFunction(() => !location.search);
+  ok("opening and saving changes nothing", JSON.stringify((await rows("cards")).find((c) => c.id === full.id)) === JSON.stringify({ ...full, edited: true }) || JSON.stringify((await rows("cards")).find((c) => c.id === full.id)) === JSON.stringify(full));
+  await p.goto(`${B}/decks`);
+  await p.fill("#q", "by Friday");
+  await p.waitForSelector(".list .item");
+  ok("search reads the words, and the list shows as a list", (await p.locator(".list .item").count()) === 2 && (await p.locator(".list .m-hg").innerText()) === "Friday");
+  await p.locator(".list > li", { has: p.locator(".item") }).locator(".danger").click();
+  await p.waitForFunction(() => !document.querySelector(".list .item"));
+  for (let i = 0; i < 20 && (await count("media")); i++) await p.waitForTimeout(100);
+  ok("sounds go with their card", (await count("media")) === 0);
 
   // A moment from work, saved with one sentence.
   await p.goto(`${B}/capture`);
@@ -564,7 +634,7 @@ try {
   await bk.saveAs(back);
   const text = readFileSync(back, "utf8");
   const d = JSON.parse(text);
-  ok("backup has chats and no access key", d.version === 3 && d.data.messages.length === 3 && !text.includes(KEY));
+  ok("backup has chats and no access key", d.version === 4 && d.data.messages.length === 3 && !text.includes(KEY));
   await p.click("text=پاک کردن دادهٔ این مرورگر");
   await p.waitForSelector("text=همه چیز از این مرورگر پاک شد");
   await p.reload();

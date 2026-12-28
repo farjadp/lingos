@@ -1,14 +1,14 @@
-import { fa, isLatin, plainText, richRuns, ROWS, type VoiceLang } from "@lingos/core";
+import { fa, isLatin, markColor, markHighlight, plainText, richLines, richRuns, ROWS, type Mark, type Run, type VoiceLang } from "@lingos/core";
 import { router } from "expo-router";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import {
-  KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
+  Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text as RNText, TextInput, View,
   type ScrollViewInstance, type StyleProp, type TextInputProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { ChevronDown, Volume2, type LucideIcon } from "./icons";
-import { speak } from "./lib/device";
+import { Check as CheckIcon, ChevronDown, Square, Volume2, type LucideIcon } from "./icons";
+import { playSound, speak } from "./lib/device";
 import { Mic, QUIET, type MicState } from "./mic";
 import { Rise } from "./motion";
 
@@ -22,6 +22,8 @@ const web = Platform.OS === "web";
 // Each text sets its own direction, so an English sentence never takes the order of the Persian screen.
 // Phones turn "left" into "right" inside a right-to-left text. The browser build does not.
 const FA: TextStyle = { direction: "rtl", writingDirection: "rtl", textAlign: web ? "right" : "left" };
+// A text field does not turn sides around. Without this, an empty Persian field has its cursor on the left.
+const FIELD_FA: TextStyle = { textAlign: "right" };
 const EN: TextStyle = { direction: "ltr", writingDirection: "ltr", textAlign: "left" };
 
 type TProps = { children: ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean; small?: boolean; center?: boolean; alert?: boolean };
@@ -48,17 +50,34 @@ export const Mix = ({ children }: { children: string }) => <RNText style={{ font
 /** For text the learner wrote: pick the direction from the letters. */
 export const Any = (p: TProps & { children: string }) => (isLatin(p.children) ? <En {...p} /> : <T {...p} />);
 
-/** Card text with its bold, italic, underlined and highlighted parts. */
+const markStyle = (marks: Mark[], latin: boolean): StyleProp<TextStyle> => [
+  marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, marks.includes("i") && { fontStyle: "italic" },
+  marks.includes("u") && { textDecorationLine: "underline" }, !!markHighlight(marks) && { backgroundColor: markHighlight(marks), color: C.ink },
+  !!markColor(marks) && { color: markColor(marks) },
+];
+/** Card text with its formatting and lists. */
 export function Rich({ children, ...p }: TProps & { children: string }) {
   const latin = isLatin(plainText(children));
   const Base = latin ? En : T;
+  const size = StyleSheet.flatten(p.style)?.fontSize ?? (p.small ? 15 : 17);
+  const line = (runs: Run[]) => runs.map((r, i) => {
+    const shift = r.marks.includes("sup") ? -size * 0.35 : r.marks.includes("sub") ? size * 0.2 : 0;
+    const small = { fontSize: size * 0.7, lineHeight: size };
+    // Phones have no raised text, so it is a small box of its own inside the line.
+    return shift ? <View key={i} style={{ transform: [{ translateY: shift }] }}><Base {...p} style={[small, markStyle(r.marks, latin)]}>{r.text}</Base></View>
+      : <RNText key={i} style={markStyle(r.marks, latin)}>{r.text}</RNText>;
+  });
+  const lines = richLines(children);
+  if (!lines.some((l) => l.item !== undefined)) return <Base {...p}>{line(richRuns(children))}</Base>;
   return (
-    <Base {...p}>{richRuns(children).map((r, i) => (
-      <RNText key={i} style={[
-        r.marks.includes("b") && { fontFamily: latin ? "Inter-Bold" : "Vazirmatn-Bold" }, r.marks.includes("i") && { fontStyle: "italic" },
-        r.marks.includes("u") && { textDecorationLine: "underline" }, r.marks.includes("h") && { backgroundColor: "#FFE58A", color: C.ink },
-      ]}>{r.text}</RNText>
-    ))}</Base>
+    <View style={{ alignSelf: p.center ? "center" : "stretch", maxWidth: "100%" }}>
+      {lines.map((l, i) => l.item === undefined ? <Base key={i} {...p}>{line(l.runs)}</Base> : (
+        <View key={i} style={{ flexDirection: "row", gap: 8, direction: latin ? "ltr" : "rtl" }}>
+          <Base {...p} center={false}>{l.item === "•" ? "•" : `${latin ? l.item : fa(l.item)}.`}</Base>
+          <View style={{ flexShrink: 1 }}><Base {...p} center={false}>{line(l.runs)}</Base></View>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -67,10 +86,22 @@ export const H2 = ({ children }: { children: ReactNode }) => <T style={s.h2}>{ch
 export const Lead = ({ children }: { children: ReactNode }) => <T muted style={{ marginBottom: 8 }}>{children}</T>;
 export const Label = ({ children }: { children: ReactNode }) => <T muted style={s.label}>{children}</T>;
 
+/** The keyboard covers the home bar, so the space kept for that bar is not needed while typing. */
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const [show, hide] = Platform.OS === "ios" ? (["keyboardWillShow", "keyboardWillHide"] as const) : (["keyboardDidShow", "keyboardDidHide"] as const);
+    const subs = [Keyboard.addListener(show, () => setOpen(true)), Keyboard.addListener(hide, () => setOpen(false))];
+    return () => subs.forEach((x) => x.remove());
+  }, []);
+  return open;
+}
+
 export function Screen({ children, footer, back, dark = false, title, scrollRef }: {
   children: ReactNode; footer?: ReactNode; back?: boolean; dark?: boolean; title?: ReactNode; scrollRef?: Ref<ScrollViewInstance>;
 }) {
   const inset = useSafeAreaInsets();
+  const typing = useKeyboardOpen();
   return (
     <Dark.Provider value={dark}>
       <StatusBar style={dark ? "light" : "dark"} />
@@ -88,7 +119,7 @@ export function Screen({ children, footer, back, dark = false, title, scrollRef 
           {children}
         </ScrollView>
         {footer && (
-          <View style={[s.footer, { paddingBottom: 12 + (back ? inset.bottom : 0), borderTopColor: dark ? C.darkLine : C.line, backgroundColor: dark ? C.ink : C.paper }]}>
+          <View style={[s.footer, { paddingBottom: 12 + (back && !typing ? inset.bottom : 0), borderTopColor: dark ? C.darkLine : C.line, backgroundColor: dark ? C.ink : C.paper }]}>
             {footer}
           </View>
         )}
@@ -176,7 +207,7 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
       <TextInput accessibilityLabel={label} multiline={tall} placeholderTextColor={dark ? C.darkMuted : "#77736B"}
         {...(en ? { autoCorrect: false } : {})} {...p} editable={mic.state === "" && p.editable !== false} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         style={[
-          s.input, { flex: 1, minWidth: 0 }, en ? [EN, s.en] : [{ direction: "rtl", writingDirection: "rtl" }, s.text],
+          s.input, { flex: 1, minWidth: 0 }, en ? [EN, s.en] : [FA, FIELD_FA, s.text],
           { color: dark ? C.white : C.ink, backgroundColor: dark ? C.darkCard : C.white, borderColor: focus ? (dark ? C.white : C.ink) : dark ? "#77736B" : "#8B877E" },
           tall && { minHeight: 112, textAlignVertical: "top" },
         ]} />
@@ -187,9 +218,88 @@ export function Field({ label, note, en, tall, voice, ...p }: TextInputProps & {
         </View>
       ))}
       </View>
-      {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، سرور خودت آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
+      {mic.state !== "" && <T muted small alert>{mic.state === "on" ? "ضبط می‌شود. بعد از پایان، هوش مصنوعی آن را متن می‌کند." : "در حال نوشتن حرف تو…"}</T>}
       <Problem>{mic.error}</Problem>
       {note && <T muted small>{note}</T>}
+    </View>
+  );
+}
+
+/** The frame of a field with its name and small buttons on top. */
+export function Boxed({ label, side, focus, children }: { label: string; side?: ReactNode; focus: boolean; children: ReactNode }) {
+  return (
+    <View style={[s.richField, focus && { borderColor: C.ink }]}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, minHeight: 36 }}>
+        <T muted style={[s.label, { flex: 1, marginBottom: 0 }]}>{label}</T>
+        {side}
+      </View>
+      {children}
+    </View>
+  );
+}
+/** The same frame around plain text. */
+export function BoxField({ label, en, side, ...p }: TextInputProps & { label: string; en?: boolean; side?: ReactNode }) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <Boxed label={label} side={side} focus={focus}>
+      <TextInput accessibilityLabel={label} multiline scrollEnabled={false} placeholderTextColor="#77736B" {...(en ? { autoCorrect: false } : {})} {...p}
+        onFocus={(e) => { setFocus(true); p.onFocus?.(e); }} onBlur={(e) => { setFocus(false); p.onBlur?.(e); }}
+        style={[en ? [EN, s.en] : [FA, FIELD_FA, s.text], { color: C.ink, padding: 0, minHeight: 36, textAlignVertical: "top" }]} />
+    </Boxed>
+  );
+}
+/** Plays the sound of a card. */
+export function SoundBtn({ data }: { data: string }) {
+  const [on, setOn] = useState(false);
+  const [fail, setFail] = useState(false);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  return (
+    <View>
+      <Btn kind="ghost" Icon={on ? Square : Volume2} onPress={async () => {
+        if (on) return stop.current?.();
+        setOn(true);
+        setFail(false);
+        stop.current = await playSound(data, (ok) => { stop.current = null; setOn(false); setFail(!ok); });
+      }}>{on ? "توقف صدا" : "پخش صدا"}</Btn>
+      {fail && <Problem>این صدا روی این گوشی پخش نشد.</Problem>}
+    </View>
+  );
+}
+
+/** One line that opens a list to choose from. For choices that are made once and kept. */
+export function Choose<V extends string>({ label, value, options, onChange }: {
+  label: string; value: V; options: { v: V; t: string; note?: string }[]; onChange: (v: V) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const inset = useSafeAreaInsets();
+  const close = () => setOpen(false);
+  const now = options.find((o) => o.v === value)?.t ?? "";
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${now}`} aria-expanded={open} onPress={() => { Keyboard.dismiss(); setOpen(true); }}
+        style={({ pressed }) => [s.choose, pressed && { backgroundColor: C.line }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T muted style={{ fontSize: 12, lineHeight: 18 }}>{label}</T>
+          <RNText numberOfLines={1} style={[FA, s.text, s.bold, { fontSize: 15, lineHeight: 24, color: C.ink }]}>{now}</RNText>
+        </View>
+        <ChevronDown size={18} color={C.muted} />
+      </Pressable>
+      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+        <Pressable accessibilityRole="button" accessibilityLabel="بستن" onPress={close} style={{ flex: 1, backgroundColor: "rgba(8,8,8,0.5)" }} />
+        <View style={[s.sheet, { paddingBottom: 16 + inset.bottom }]}>
+          <T bold style={{ paddingHorizontal: 16, marginBottom: 4 }}>{label}</T>
+          <ScrollView accessibilityRole="radiogroup">
+            {options.map((o) => (
+              <Pressable key={o.v} accessibilityRole="radio" accessibilityLabel={o.t} accessibilityState={{ checked: o.v === value }} onPress={() => { close(); onChange(o.v); }}
+                style={({ pressed }) => [s.fold, { borderTopWidth: 1, borderTopColor: C.line }, pressed && { backgroundColor: C.paper }]}>
+                <View style={{ flex: 1 }}><T bold={o.v === value}>{o.t}</T>{!!o.note && <T muted small>{o.note}</T>}</View>
+                {o.v === value && <CheckIcon size={20} color={C.ink} />}
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -321,6 +431,9 @@ const s = StyleSheet.create({
   btnText: { fontFamily: "Vazirmatn-Bold", fontSize: 16, lineHeight: 28 },
   input: { minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
   chip: { minHeight: 44, justifyContent: "center", borderWidth: 1, borderColor: "#8B877E", borderRadius: 12, paddingHorizontal: 12, backgroundColor: C.white },
+  richField: { borderWidth: 1, borderColor: "#B9B5AC", borderRadius: 12, backgroundColor: C.white, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
+  choose: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, borderWidth: 1, borderColor: "#B9B5AC", borderRadius: 12, backgroundColor: C.white, paddingHorizontal: 12, paddingVertical: 4 },
+  sheet: { direction: "rtl", maxHeight: "70%", backgroundColor: C.white, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingTop: 16 },
   fold: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
   badge: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: C.paper, alignItems: "center", justifyContent: "center" },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: C.ink, alignItems: "center", justifyContent: "center" },

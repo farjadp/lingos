@@ -8,7 +8,7 @@ import { canListen, listen } from "./speech";
  * Where that is missing or refused, a short recording goes to this server and comes back as text.
  */
 
-const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+export const canRecord = () => typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 /** Some browsers have the feature but no service behind it. Then recording is used until the page is closed. */
 let liveRefused = false;
 const live = () => canListen() && !liveRefused;
@@ -18,7 +18,7 @@ export const canVoice = () => typeof window !== "undefined" && window.isSecureCo
 /** Only one microphone at a time. */
 let stopOther: (() => void) | null = null;
 
-const dataUrl = (b: Blob) => new Promise<string>((done, fail) => {
+export const dataUrl = (b: Blob) => new Promise<string>((done, fail) => {
   const r = new FileReader();
   r.onload = () => done(String(r.result).replace(/^data:([^;,]+)[^,]*,/, "data:$1;base64,"));
   r.onerror = fail;
@@ -26,10 +26,10 @@ const dataUrl = (b: Blob) => new Promise<string>((done, fail) => {
 });
 
 /** Calls `end` once with the recording, or null if it was dropped. */
-async function capture(end: (b: Blob | null) => void): Promise<(drop?: boolean) => void> {
+async function capture(end: (b: Blob | null) => void, types = ["audio/webm", "audio/mp4"], bits = 32_000): Promise<(drop?: boolean) => void> {
   const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const type = ["audio/webm", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t));
-  const r = new MediaRecorder(mic, { mimeType: type, audioBitsPerSecond: 32_000 });
+  const type = types.find((t) => MediaRecorder.isTypeSupported(t));
+  const r = new MediaRecorder(mic, { mimeType: type, audioBitsPerSecond: bits });
   const parts: Blob[] = [];
   let dropped = false;
   r.ondataavailable = (e) => parts.push(e.data);
@@ -44,6 +44,38 @@ async function capture(end: (b: Blob | null) => void): Promise<(drop?: boolean) 
     dropped = !!drop;
     if (r.state !== "inactive") r.stop();
   };
+}
+
+/** A sound for a card. It stays on this device. MP4 comes first, because every phone plays it. */
+export function useRecorder(onSound: (data: string) => void) {
+  const [on, setOn] = useState(false);
+  const [error, setError] = useState("");
+  const stop = useRef<((drop?: boolean) => void) | null>(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; stop.current?.(true); };
+  }, []);
+  async function toggle() {
+    if (on) return stop.current?.();
+    stopOther?.();
+    setError("");
+    setOn(true);
+    try {
+      const s = await capture(async (b) => {
+        stop.current = null;
+        if (gone.current) return;
+        setOn(false);
+        if (b?.size) onSound(await dataUrl(b));
+      }, ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm"], 64_000);
+      stop.current = stopOther = s;
+      if (gone.current) s(true);
+    } catch {
+      setOn(false);
+      setError("میکروفن باز نشد. اجازهٔ آن را در مرورگر بده یا فایل صدا انتخاب کن.");
+    }
+  }
+  return { on, error, toggle };
 }
 
 export function useVoice(value: string, onText: (t: string) => void, accent: PartnerContent["accent"] = "US") {

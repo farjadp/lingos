@@ -96,11 +96,40 @@ export type AiRequest<T extends AiTask> = z.input<(typeof AI_TASKS)[T]["request"
 export type AiReply<T extends AiTask> = z.output<(typeof AI_TASKS)[T]["reply"]>;
 export const isAiTask = (t: string): t is AiTask => t in AI_TASKS;
 
-/** One client for web and mobile. `base` is "" on the web. */
+/** The services a request can go to, by the name the learner sees. */
+export const AI_SERVICE = { openai: "OpenAI", gemini: "Google (Gemini)", anthropic: "Anthropic (Claude)" } as const;
+export type AiService = keyof typeof AI_SERVICE;
+
+/** What the learner agrees to before the first request to a service. With no `address`, the phone sends it by itself. */
+export const aiConsent = (s: AiService, address?: string) => ({
+  title: `به ${AI_SERVICE[s]} فرستاده شود؟`,
+  text: `متن، عکس یا صدای هر درخواست، با چیزهایی که برای جواب لازم است (مثل سؤال تمرین یا پیام‌های قبلی همان گفت‌وگو)، ${address ? `از راه سرور تو (${address})` : "از همین گوشی و با کلید خودت، مستقیم"} به ${AI_SERVICE[s]} می‌رود. نگه داشتن یا نداشتنش آنجا با قانون‌های همان سرویس است.\n\nکارت‌ها و مرورهایت فرستاده نمی‌شوند. این اجازه را هر وقت خواستی از «تنظیمات و داده» پس بگیر.`,
+});
+
+/** Asks the server which service will get this kind of request. Sends nothing of the learner's. */
+export async function aiServiceFor(task: AiTask, opts: { base?: string; accessKey?: string } = {}): Promise<AiService> {
+  let res: Response;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 20_000);
+  try {
+    res = await fetch(`${opts.base ?? ""}/api/ai/${task}`, {
+      headers: opts.accessKey ? { authorization: `Bearer ${opts.accessKey}` } : {}, signal: stop.signal,
+    });
+  } catch {
+    throw new Error("به سرور وصل نشدم. چیزی فرستاده نشد.");
+  } finally {
+    clearTimeout(timer);
+  }
+  const json = (await res.json().catch(() => null)) as { service?: string; error?: string } | null;
+  if (res.ok && json?.service && Object.hasOwn(AI_SERVICE, json.service)) return json.service as AiService;
+  throw new Error(json?.error ?? "سرور نگفت درخواست به کدام سرویس می‌رود، پس چیزی فرستاده نشد. نسخهٔ سرور را تازه کن.");
+}
+
+/** One client for web and mobile. `base` is "" on the web. The server refuses if it would use another `service`. */
 export async function callAi<T extends AiTask>(
   task: T,
   body: AiRequest<T>,
-  opts: { base?: string; accessKey?: string } = {},
+  opts: { base?: string; accessKey?: string; service?: AiService } = {},
 ): Promise<AiReply<T>> {
   let res: Response;
   // Longer than the server's own limit. AbortSignal.timeout is missing on some phones.
@@ -112,6 +141,7 @@ export async function callAi<T extends AiTask>(
       headers: {
         "content-type": "application/json",
         ...(opts.accessKey ? { authorization: `Bearer ${opts.accessKey}` } : {}),
+        ...(opts.service ? { "x-ai-service": opts.service } : {}),
       },
       body: JSON.stringify(body),
       signal: stop.signal,

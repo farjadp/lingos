@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DEFAULT_CONTENT, newFsrsState, parseBackup, practiceRows, uid, type Attempt } from "@lingos/core";
+import { DEFAULT_CONTENT, myWord, myWords, newFsrsState, parseBackup, practiceRows, uid, type Attempt } from "@lingos/core";
 import { describe, expect, it } from "vitest";
 import * as data from "./data";
 import { sqliteDriver, type Sql } from "./sqlite-driver";
@@ -47,6 +47,23 @@ const attempt = (s: Store, extra: Partial<Attempt> = {}): Attempt => {
 };
 
 describe("mobile data", () => {
+  it("saves a word with its card, and changes both without losing the reviews", async () => {
+    const { s } = await open();
+    const w = myWord({ headword: "deadline", fa: "مهلت" });
+    const pic = { id: "p1", data: "data:image/jpeg;base64,AA" };
+    const card = { front: "==مهلت==", back: "deadline", media: [{ id: "p1", side: "front" as const }], tags: ["کار"] };
+    expect(await data.saveMyWord(s, w, { name: "واژه‌ها" }, card, [pic])).toBe(true);
+    const made = s.all("cards")[0];
+    expect(made).toMatchObject({ ...card, source: "word", sourceId: w.id });
+    await data.recordReview(s, made.id, 3, made.due);
+    const due = s.get("cards", made.id)!.due;
+    await data.saveMyWord(s, { ...w, headword: "due date" }, { id: made.deckId }, { front: "مهلت", back: "due date", media: [], tags: undefined }, []);
+    expect(s.all("cards")).toHaveLength(1);
+    expect(s.get("cards", made.id)).toMatchObject({ back: "due date", due });
+    expect([myWords(s.get("meta", "myWords")?.value).map((x) => x.headword), s.all("reviews").length, s.all("media").length]).toEqual([["due date"], 1, 0]);
+    expect(await data.saveMyWord(s, myWord({ headword: "due date", fa: "مهلت" }), { id: made.deckId }, { front: "مهلت", back: "due date" }, [])).toBe(false);
+    expect(myWords(s.get("meta", "myWords")?.value)).toHaveLength(1);
+  });
   it("keeps everything after the app is closed and opened again", async () => {
     const { s, file } = await open();
     await data.applyContent(s, DEFAULT_CONTENT);

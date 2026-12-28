@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allWords, DEFAULT_CONTENT, isMine, myWord, myWords, newWords, readMyWords, wordStates } from "./index";
+import { allWords, DEFAULT_CONTENT, isMine, myWord, myWords, newWords, readMyWords, wordOfCard, wordStates } from "./index";
 
 describe("the learner's own words", () => {
   it("reads a list the way people write it", () => {
@@ -22,6 +22,10 @@ describe("the learner's own words", () => {
     const all = allWords(DEFAULT_CONTENT.word, JSON.parse(JSON.stringify(mine)));
     const today = newWords([...all].reverse(), wordStates(all, [], []), [], { perDay: 10 }).words;
     expect([today.length, today.every(isMine)]).toEqual([10, true]);
+  });
+  it("reads the word from its card, without the marks", () => {
+    expect(wordOfCard({ front: "==مهلت==، موعد\nسررسید", back: "**dead**line", example: "x" }, "my-1")).toMatchObject({ id: "my-1", headword: "deadline", fa: ["مهلت", "موعد", "سررسید"], example: "x" });
+    expect([wordOfCard({ front: "مهلت", back: "مهلت" }), wordOfCard({ front: " ", back: "deadline" })]).toEqual([null, null]);
   });
   it("ignores broken saved data", () => {
     expect(myWords("x")).toEqual([]);

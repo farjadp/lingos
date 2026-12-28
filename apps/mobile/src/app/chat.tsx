@@ -8,7 +8,7 @@ import { Any, Btn, C, Card, En, Field, H2, Items, Label, LightCard, Problem, Quo
 
 function Conversation({ partner, openId }: { partner: Published<"partner">; openId?: string }) {
   const s = useStore();
-  const { connection } = useApp();
+  const { connection, myAi } = useApp();
   const ai = useAi();
   const [chatId] = useState(() => openId ?? uid());
   const [text, setText] = useState("");
@@ -38,7 +38,7 @@ function Conversation({ partner, openId }: { partner: Published<"partner">; open
       footer={
         <>
           <Problem>{error}</Problem>
-          {!connection && <Btn kind="ghost" onPress={() => router.push("/settings")}>وارد کردن نشانی سرور</Btn>}
+          {!connection && !myAi && <Btn kind="ghost" onPress={() => router.push("/settings")}>وارد کردن کلید</Btn>}
           <View style={{ marginBottom: -8 }}>
             <Field label="جواب تو" en multiline maxLength={2000} value={text} onChangeText={setText} placeholder="Write or speak, then check the text." />
           </View>
@@ -66,7 +66,7 @@ function Conversation({ partner, openId }: { partner: Published<"partner">; open
       ))}
       {msg !== "" && <T small alert>{msg}</T>}
       <T muted small>
-        پیام فقط با زدن ارسال فرستاده می‌شود. صدای ضبط‌شده برای تبدیل به متن به سرور خودت می‌رود و ذخیره نمی‌شود.
+        پیام فقط با زدن ارسال فرستاده می‌شود. صدای ضبط‌شده برای تبدیل به متن به سرویس هوش مصنوعی می‌رود و در برنامه نمی‌ماند.
       </T>
       {coach && (
         <LightCard>
