@@ -17,6 +17,10 @@ export default function More() {
           <li key={l.href} className="fold"><Link className="fold-head" href={l.href}><span className="badge"><l.Icon size={20} aria-hidden /></span><span className="grow"><b>{l.label}</b><span className="muted small">{l.about}</span></span></Link></li>
         ))}
       </ul>
+      <p className="row middle">
+        <Link className="link" href="/privacy">حریم خصوصی</Link>
+        <Link className="link" href="/support">پشتیبانی</Link>
+      </p>
     </>
   );
 }

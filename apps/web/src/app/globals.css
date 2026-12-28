@@ -1411,6 +1411,32 @@ main:has(.pile) {
   }
 }
 
+/* Long public text: privacy and support */
+.doc > header {
+  margin-bottom: 40px;
+}
+.doc > h2 {
+  margin-top: 40px;
+}
+.doc > footer {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.doc ul {
+  margin: 0 0 16px;
+  padding-inline-start: 24px;
+}
+.doc li + li {
+  margin-top: 8px;
+}
+.doc .card ul {
+  margin-bottom: 0;
+}
+main.en {
+  line-height: 1.7;
+}
+
 /* Admin */
 .pager {
   justify-content: center;
