@@ -50,6 +50,14 @@ for (const file of files(pages)) {
   }
 }
 
+// The bought font's licence asks for its text file, with the code, beside the fonts. The page has the code when there is one.
+if (home.includes('data-font="kalameh"')) {
+  const code = home.match(/\((\w{6})\)\s*\*\/@font-face/)?.[1];
+  if (site && !code) fail("This site has a public address and contains Kalameh without its licence code. See private-font/README.md.");
+  const text = readFileSync(path.join(import.meta.dirname, "../private-font/FontLicense.txt"), "utf8");
+  writeFileSync(path.join(out, "_next/static/media/FontLicense.txt"), code ? text.replace(/\(\.{5}\)(?=\s*$)/gm, `(${code})`) : text);
+}
+
 // No link may lead to something that does not exist.
 const broken = [];
 for (const file of files(out).filter((f) => f.endsWith(".html"))) {
