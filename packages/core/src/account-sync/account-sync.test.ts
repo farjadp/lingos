@@ -10,8 +10,8 @@ const DAY = 86400000;
 function pair(prepare: (d: Device) => void = () => {}) {
   const account = new Account();
   const [a, b] = [new Device("a"), new Device("b")];
-  // Both apps always have some row. A database without any is a new one.
-  for (const d of [a, b]) d.setMeta("noReadyContent", false);
+  // Something that always stays, so that one delete does not look like "delete everything".
+  for (const d of [a, b]) d.list("media").push({ id: "stays" });
   prepare(a);
   settle(account, a, b);
   return { account, a, b };
@@ -357,6 +357,7 @@ describe("lists, decks and settings", () => {
     b.card("trip", "2");
     a.mistake("tense", "1");
     b.mistake("tense", "2");
+    a.say("stays");
     settle(account, a, b);
     for (const d of [a, b]) {
       expect(d.list("decks")).toHaveLength(1);

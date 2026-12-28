@@ -2,7 +2,7 @@ import type { Dump } from "../backup";
 import { myWords } from "../mywords";
 import { isWritten, joinCell, type Conflict } from "./merge";
 import {
-  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, isReadyDeck, lacks, LOCAL_META, markOf, pastFor, RECORD_FORMAT, recordKey, ruleOf,
+  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, isReadyDeck, lacks, LOCAL_META, markOf, NO_READY, pastFor, RECORD_FORMAT, recordKey, ruleOf,
   RECORD_TABLES, same, seenOf, SETTINGS, specOf, ticker,
   type Cell, type Clock, type RecordSet, type RecordTable, type Stamp, type SyncRecord,
 } from "./record";
@@ -86,12 +86,13 @@ function itemsOf(rows: DeviceRows, base: RecordSet) {
  * not have to report anything.
  *
  * `base` must be exactly what was last applied to these rows, saved in the same transaction: a row
- * that is in `base` and not on the device is a delete.
+ * that is in `base` and not on the device is a delete. `noReady`: the device had the mark of "delete
+ * everything" already then.
  */
-export function captureChanges(base: RecordSet, rows: DeviceRows, clock: Clock, answer?: MissingAnswer): Captured {
+export function captureChanges(base: RecordSet, rows: DeviceRows, clock: Clock, answer?: MissingAnswer, noReady = false): Captured {
   const next = ticker(base.values(), clock);
   const { items, skipped } = itemsOf(rows, base);
-  const { unexplained, confirm, wiped, newlyHidden } = findMissing(base, items, rows);
+  const { unexplained, confirm, wiped, newlyHidden } = findMissing(base, items, rows, !noReady && metaOf(rows, NO_READY) === true);
   if (answer !== "restore") return { ...capture(base, items, () => next(), false, new Set()), skipped, confirm: answer ? null : confirm, wiped, overwritten: [] };
   // "Delete everything" also hides all ready-made things. That is taken back too.
   const kept = wiped ? items.filter((x) => x.table !== "hidden" || !newlyHidden.has(x.id)) : items;
@@ -130,6 +131,9 @@ type Reason =
   /** sure: the apps never do this. maybe: only the number tells. with: gone together with its chat, mistake or word. */
   | "sure" | "maybe" | "with";
 
+/** Not one row of anything, not even ready-made ones: everything was deleted, or the database is new. */
+const isBare = (rows: DeviceRows) => Object.entries(rows).every(([t, list]) => t === "meta" || !list?.length);
+
 /**
  * Tell deletes from lost data. The apps write down each card, situation and deck they delete, delete
  * reviews and answers only with their card or situation, and never delete a setting. So a thing that
@@ -143,7 +147,7 @@ type Reason =
  * A few chats, words or mistakes lost by themselves look the same as a few deletes. Nothing here can
  * tell them apart.
  */
-function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
+function findMissing(base: RecordSet, items: Item[], rows: DeviceRows, justMarked: boolean) {
   const v = look(base);
   const here = new Set(items.map(recordKey));
   for (const x of items) if (specOf(x.table).frozen) here.add(`${x.table}/${baseId(x.id)}`);
@@ -196,9 +200,10 @@ function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
 
   const work = found.filter((x) => WORK.includes(x.table) && x.all.length);
   const everything = work.length > 0 && work.every((x) => x.away.length === x.all.length);
-  let wiped = everything && newlyHidden.size > 1;
-  // Not one row of anything, not even ready-made ones: this database is new.
-  let ask = wiped || (work.length > 0 && Object.values(rows).every((list) => !list?.length));
+  // How many deletes this would take: one for each trace, and one for each thing without a trace.
+  const deletes = new Set(work.flatMap((x) => x.away.flatMap(({ r, why }) => (typeof why === "object" ? why.hiddenId : why === "with" ? [] : recordKey(r))))).size;
+  let wiped = (everything && (newlyHidden.size > 1 || deletes > 1 || isBare(rows))) || (justMarked && work.some((x) => x.away.length));
+  let ask = wiped;
   for (const { table, all, away } of found) {
     if (!away.length) continue;
     const traces = new Set(away.flatMap((x) => (typeof x.why === "object" ? [x.why.hiddenId] : [])));
@@ -229,7 +234,8 @@ function findMissing(base: RecordSet, items: Item[], rows: DeviceRows) {
 export function hiddenByJoin(account: RecordSet, rows: DeviceRows): Missing | null {
   const v = look(account);
   const ids = new Set(idList(metaOf(rows, "hidden")).filter((id) => isReadyDeck(id) && !v.hidden.has(id)));
-  if (ids.size < 2) return null;
+  // One hidden thing is a normal delete, unless nothing else is here either.
+  if (ids.size < 2 && !isBare(rows) && metaOf(rows, NO_READY) !== true) return null;
   const missing: Missing = {};
   for (const t of ["cards", "reviews", "attempts"] as const) {
     const all = v.all(t).filter((r) => r.life.on && v.visible(r) && (t !== "cards" || !isReady(r) || valueOf(r, "edited") === true));

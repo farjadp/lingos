@@ -10,6 +10,8 @@ export interface SyncState {
   pending: string[];
   /** The times this device gave to changes since it joined, from and to. Everything the account has is one range. */
   own?: [Stamp, Stamp][];
+  /** The device had the mark of "delete everything" at the last step, so it is not news. */
+  noReady?: boolean;
 }
 
 export interface SyncInput {
@@ -62,7 +64,7 @@ const DAY = 86400000;
 export function syncDevice({ state, rows, remote = [], add = new Map(), missing, clock }: SyncInput): SyncResult {
   const arrived = [...remote];
   const incoming = toSet(arrived);
-  const captured = state ? captureChanges(toSet(state.records), rows, clock, missing) : captureFirst(rows, missing);
+  const captured = state ? captureChanges(toSet(state.records), rows, clock, missing, state.noReady) : captureFirst(rows, missing);
   const wrongClock = !goodClock(clock);
   const idInUse = arrived.some((r) => isForeign(r, clock.device, state?.own));
   const confirm = state ? captured.confirm : missing ? null : hiddenByJoin(incoming, rows);
@@ -105,10 +107,12 @@ export function syncDevice({ state, rows, remote = [], add = new Map(), missing,
     return r.table === "reviews" && Date.parse(String(valueOf(r, "reviewedAt"))) > limit;
   };
   const changes = applyRecords(merged, rows);
-  if (missing === "restore" && captured.wiped && metaOf(rows, NO_READY) !== undefined) changes.del.meta = [...(changes.del.meta ?? []), NO_READY].sort();
+  const unmark = missing === "restore" && captured.wiped && metaOf(rows, NO_READY) !== undefined;
+  const noReady = !unmark && metaOf(rows, NO_READY) === true;
+  if (unmark) changes.del.meta = [...(changes.del.meta ?? []), NO_READY].sort();
   const own = [...(state?.own ?? []), ...rangeOf(merged.values(), clock.device, state?.own)];
   return {
-    state: { records: [...merged.values()], pending: [...pending], ...(own.length && { own }) },
+    state: { records: [...merged.values()], pending: [...pending], ...(own.length && { own }), ...(noReady && { noReady }) },
     changes,
     confirm: null,
     idInUse: false,
@@ -172,6 +176,9 @@ function rangeOf(records: Iterable<SyncRecord>, device: string, own: [Stamp, Sta
 /**
  * The state of a phone that was copied or restored, for a new device id. Changes that wait to be sent
  * get the new id too: under the old one, the others would take them for later work of the first phone.
+ *
+ * A card that was deleted and brought back, and waits with another change, can win over a newer version
+ * when the new id sorts after the old one. The version that lost is in `conflicts`.
  */
 export function renameDevice(state: SyncState, from: string, to: string): SyncState {
   const wait = new Set(state.pending);
@@ -180,7 +187,7 @@ export function renameDevice(state: SyncState, from: string, to: string): SyncSt
     ...r, life: move(r.life), cells: Object.fromEntries(Object.entries(r.cells).map(([f, c]) => [f, move(c)])),
   }));
   const own = rangeOf(records, to);
-  return { records, pending: state.pending, ...(own.length && { own }) };
+  return { ...state, records, own: own.length ? own : undefined };
 }
 
 /** Records to send now. */

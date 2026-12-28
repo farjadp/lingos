@@ -113,6 +113,85 @@ describe("delete everything on one device", () => {
   });
 });
 
+describe("delete everything when little ready-made content is left", () => {
+  /** `left`: how many ready-made situations are not hidden yet. */
+  const few = (left: number, prepare: (d: Device) => void) => pair((d) => {
+    for (const s of DEFAULT_CONTENT.situation.slice(left)) d.removeSituation(s.id);
+    for (const k of DEFAULT_CONTENT.deck) d.removeDeck(k.id);
+    prepare(d);
+  });
+  const work = (left: number) => few(left, (d) => {
+    if (left) {
+      d.answer(`${sit}:base`, "FIRST");
+      d.answer(`${sit}:base`, "SECOND");
+    }
+    d.mistake("tense", "o");
+    d.say("hi");
+  });
+
+  // On the web there is no mark, also when something new was added before the next sync.
+  it.each([[1, true, false], [1, false, false], [1, true, true], [1, false, true], [0, true, false], [0, false, true]])(
+    "asks and takes all of it back (left: %s, phone: %s, new card after it: %s)", (left, phone, after) => {
+      const { account, a, b } = work(left);
+      const before = [...counts(b), b.list("errors").length];
+      a.wipe(phone);
+      if (after) a.card("new", "after");
+      expect(a.sync(account).confirm).toMatchObject({ errors: { gone: 1, of: 1 }, chats: { gone: 1, of: 1 }, ...(left && { attempts: { gone: 2, of: 2 } }) });
+      answer(a, account, "restore");
+      settle(account, a, b);
+      if (after) a.removeDeck(a.list<Deck>("decks").find((d) => d.name === "new")!.id);
+      settle(account, a, b);
+      for (const d of [a, b]) expect([...counts(d), d.list("errors").length]).toEqual(before);
+    });
+
+  it("asks at a second one, but not again about the first", () => {
+    const { account, a, b } = work(1);
+    a.wipe();
+    answer(a, account, "delete");
+    a.say("later");
+    a.card("d", "f");
+    expect(a.sync(account).confirm).toBeNull();
+    a.say("one more");
+    a.sync(account);
+    // The mark is old now: a normal delete is quiet.
+    const chat = a.list<{ id: string }>("chats")[0].id;
+    a.drop("messages", (m: { chatId: string }) => m.chatId === chat);
+    a.drop("chats", (c: { id: string }) => c.id === chat);
+    expect(a.sync(account).confirm).toBeNull();
+    a.wipe();
+    expect(a.sync(account).confirm).toMatchObject({ chats: { gone: 1, of: 1 }, cards: { gone: 1, of: 1 } });
+    answer(a, account, "restore");
+    settle(account, a, b);
+    expect(b.list("chats")).toHaveLength(1);
+  });
+
+  it("asks when only one answer was there, and when the mark is the only proof", () => {
+    const { account, a } = few(1, (d) => void d.answer(`${sit}:base`, "ONLY"));
+    a.wipe(false);
+    expect(a.sync(account).confirm).toEqual({ attempts: { gone: 1, of: 1 } });
+    const c = few(0, (d) => {
+      d.known("w", true);
+      d.say("hi");
+    });
+    c.a.wipe();
+    c.a.known("w", true);
+    expect(c.a.sync(c.account).confirm).toEqual({ chats: { gone: 1, of: 1 }, messages: { gone: 1, of: 1 } });
+  });
+
+  it.each([true, false])("asks a device that joins again after it (phone: %s)", (phone) => {
+    const { account, a, b } = work(1);
+    a.wipe(phone);
+    a.state = null;
+    a.seen = 0;
+    a.name = "a2";
+    if (phone) a.say("new");
+    expect(a.sync(account).confirm).toEqual({ attempts: { gone: 2, of: 2 } });
+    answer(a, account, "restore");
+    settle(account, a, b);
+    for (const d of [a, b]) expect(answers(d)).toEqual(["FIRST", "SECOND"]);
+  });
+});
+
 describe("lost tables", () => {
   it("asks when work that was kept in a deleted deck and situation is lost", () => {
     const account = new Account();
@@ -155,7 +234,7 @@ describe("lost tables", () => {
   it("asks when the database is new, also when there was only one chat", () => {
     const { account, a, b } = pair((d) => void d.say("only"));
     a.rows = {};
-    expect(a.sync(account).confirm).toEqual({ chats: { gone: 1, of: 1 } });
+    expect(a.sync(account).confirm).toEqual({ chats: { gone: 1, of: 1 }, messages: { gone: 1, of: 1 } });
     answer(a, account, "restore");
     b.sync(account);
     for (const d of [a, b]) expect(d.list("messages")).toHaveLength(1);

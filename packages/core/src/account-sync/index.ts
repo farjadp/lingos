@@ -11,7 +11,9 @@
  * - While connected, a backup file is joined with `add`. A real replace first says that it changes all
  *   devices, and saves a file of the current state.
  * - `restore` brings back things that are gone. It does not bring back newer text that a file replaced:
- *   that text is in `conflicts`, and the words on the screen must say so.
+ *   that text is in `conflicts`, and the words on the screen must say so. The learner's own edits since
+ *   the last sync are listed there too, because nothing can tell them from the file.
+ * - `delete` after a real replace does not report the newer text that the file replaced.
  */
 export { acknowledge, pendingRecords, renameDevice, syncDevice, type SyncInput, type SyncResult, type SyncState } from "./sync";
 export { captureChanges, captureFirst, recordsOfBackup, type Captured, type Missing, type MissingAnswer, type Skipped } from "./capture";
