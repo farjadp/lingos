@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  Answers, API, BOX_EXTRA, BoxError, checkVectors, connectLink, errorOf, ERRORS, findRoute, fromBase64url, lockFile, lockPackage, lockRecovery, lockWord, MAX_FILE, MAX_PACKAGE,
-  mayUse, newCode, newDataKey, newId, newInvite, newToken, newVaultId, NewWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey, PACKAGE_TARGET,
+  Answers, API, BOX_EXTRA, BoxError, checkVectors, connectLink, DEFAULT_MAX_BYTES, errorOf, ERRORS, FILE_PART, findRoute, fromBase64url, KEPT_FOR_PACKAGES, lockFilePart, MAX_BODY, maxBody, MAX_PARTS, nextDay, NOTICES, partCount, storageOf, lockPackage, lockRecovery, lockWord, MAX_FILE, MAX_PACKAGE,
+  mayUse, newCode, newDataKey, newId, newInvite, newToken, newVaultId, NewWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey,
   readCode, readLink, readReplaces, readServer, Requests, ROUTES, splitRecords, storedHash, inviteId, toBase64url, utf8, webCrypto, type BoxCrypto, type BoxProblem, type CodeKind, type DataKey,
 } from "./index";
 import { VECTORS } from "./vectors";
@@ -101,7 +101,7 @@ describe("boxes", () => {
     expect(await openPackage(crypto, key, vault, "p", a)).toEqual(records);
     expect(toBase64url(a)).not.toBe(toBase64url(b));
     const file = new Uint8Array(0);
-    expect(await openFile(crypto, key, vault, "f", await lockFile(crypto, key, vault, "f", file))).toEqual(file);
+    expect(await openFile(crypto, key, vault, "f", [await lockFilePart(crypto, key, vault, "f", file, 1)])).toEqual(file);
   });
   it("refuse hostile, cut-off and very large input without a crash", async () => {
     const box = await lockPackage(crypto, key, vault, "p", records);
@@ -115,13 +115,13 @@ describe("boxes", () => {
     for (const id of ["", "../p", "a/b", "a b", "é", "x".repeat(101)]) expect(await openIt(box, id)).toBe("invalid");
     for (const v of ["", `${vault}A`, `${vault.slice(1)}/`]) expect(await openIt(box, "p", v)).toBe("invalid");
     for (const k of [new Uint8Array(16), "k".repeat(32), undefined]) expect(await problem(() => openPackage(crypto, k as DataKey, vault, "p", box))).toBe("invalid");
-    expect(await problem(() => lockFile(crypto, key, vault, "f", new Uint8Array(MAX_FILE + 1)))).toBe("too_large");
+    expect(await problem(() => lockFilePart(crypto, key, vault, "f", new Uint8Array(MAX_FILE + 1), 1))).toBe("too_large");
   });
   it("refuse content that was locked with the right key but is wrong", async () => {
     // A file and a package differ only by purpose, so lie about it to write any text into a package.
     const write = (text: string): Promise<Uint8Array<ArrayBuffer>> => {
       const liar: BoxCrypto = { ...crypto, encrypt: (k, iv, p) => crypto.encrypt(k, iv, p, utf8(`lingos/1/package/${vault}/p`)) };
-      return lockFile(liar, key, vault, "p", utf8(text));
+      return lockFilePart(liar, key, vault, "p", utf8(text), 1);
     };
     const read = async (text: string) => { const box = await write(text); return problem(() => openPackage(crypto, key, vault, "p", box)); };
     expect(await read('{"v":1,"records":[]}')).toBe("none");
@@ -130,19 +130,48 @@ describe("boxes", () => {
   });
   it("share records out over packages", async () => {
     const list = Array.from({ length: 60 }, (_, i) => ({ i, text: "س".repeat(25_000) }));
-    const { packages, tooLarge } = splitRecords([...list, { i: 60, text: "x".repeat(2 * PACKAGE_TARGET) }, { i: 61, text: "x".repeat(MAX_PACKAGE) }]);
-    expect(packages.flat().map((r) => r.i)).toEqual(Array.from({ length: 61 }, (_, i) => i));
-    expect(tooLarge.map((r) => r.i)).toEqual([61]);
-    for (const p of packages) {
-      const { length } = await lockPackage(crypto, key, vault, "p", p);
-      expect(length <= PACKAGE_TARGET + BOX_EXTRA || p.length === 1).toBe(true);
-    }
+    const { packages, tooLarge } = splitRecords([...list, { i: 60, text: "x".repeat(MAX_PACKAGE) }, { i: 61, text: "last" }]);
+    expect(packages.flat().map((r) => r.i)).toEqual([...list.map((r) => r.i), 61]);
+    expect(tooLarge.map((r) => r.i)).toEqual([60]);
+    for (const p of packages) expect((await lockPackage(crypto, key, vault, "p", p)).length).toBeLessThanOrEqual(MAX_BODY);
+    expect(packages.length).toBe(3);
     expect(splitRecords([])).toEqual({ packages: [], tooLarge: [] });
     // Exactly the largest record still fits.
     const most = MAX_PACKAGE - '{"v":1,"records":[]}'.length - '{"t":""}'.length - 1;
     expect(splitRecords([{ t: "x".repeat(most) }]).packages.length).toBe(1);
     expect(splitRecords([{ t: "x".repeat(most + 1) }]).tooLarge.length).toBe(1);
     expect(await problem(() => lockPackage(crypto, key, vault, "p", [{ t: "x".repeat(most) }]))).toBe("none");
+  });
+});
+
+describe("files in parts", () => {
+  const make = (size: number) => Uint8Array.from({ length: size }, (_, i) => (i * 7 + (i >> 11)) & 255);
+  const parts = (file: Uint8Array<ArrayBuffer>, id = "f") => Promise.all(Array.from({ length: partCount(file.length) }, (_, i) => lockFilePart(crypto, key, vault, id, file, i + 1)));
+  const read = (list: Uint8Array<ArrayBuffer>[], id = "f") => problem(() => openFile(crypto, key, vault, id, list));
+  it("come together again at every size, and no part is larger than a request may be", async () => {
+    for (const [size, count] of [[0, 1], [1, 1], [FILE_PART, 1], [FILE_PART + 1, 2], [2 * FILE_PART, 2], [MAX_FILE, 8]]) {
+      const file = make(size), list = await parts(file);
+      expect(list.length).toBe(count);
+      expect(Math.max(...list.map((p) => p.length))).toBeLessThanOrEqual(MAX_BODY);
+      expect(Buffer.compare(await openFile(crypto, key, vault, "f", list), file)).toBe(0);
+    }
+    expect(MAX_PARTS).toBe(8);
+  });
+  it("refuse a missing, repeated, swapped, cut-off or foreign part", async () => {
+    const file = make(2 * FILE_PART + 5), [a, b, c] = await parts(file), [x] = await parts(make(2 * FILE_PART + 5), "other");
+    expect(await read([a, b, c])).toBe("none");
+    for (const bad of [[a, b], [b, c], [a, c], [a, a, c], [b, a, c], [a, b, c, c], [c], [x, b, c], [a, b, c.slice(0, -1)], [a.slice(0, -1), b, c]]) expect(await read(bad)).toBe("cannot_open");
+    // A longer and a shorter file under the same id do not mix either.
+    const [short] = await parts(make(FILE_PART + 5));
+    expect(await read([short, b, c])).toBe("cannot_open");
+    expect(await read([a, b, new Uint8Array(3)])).toBe("damaged");
+    expect(await read([])).toBe("damaged");
+    expect(await read(Array(9).fill(c))).toBe("too_large");
+    for (const n of [0, 4, 1.5, NaN]) expect(await problem(() => lockFilePart(crypto, key, vault, "f", file, n))).toBe("invalid");
+  });
+  it("go on after a break with parts locked later", async () => {
+    const file = make(2 * FILE_PART + 5), before = await parts(file), later = await parts(file);
+    expect(await read([before[0], later[1], before[2]])).toBe("none");
   });
 });
 
@@ -234,8 +263,8 @@ describe("the contract", () => {
     expect(ROUTES.filter((r) => !mayUse("full", r)).map((r) => `${r.method} ${r.path}`)).toEqual(["POST /words"]);
   });
   it("finds only the routes in the list", () => {
-    for (const r of ROUTES) expect(findRoute(r.method, API + r.path.replace(":id", "abc"))?.route).toBe(r);
-    for (const [m, p] of [["GET", "/api/content"], ["GET", API], ["GET", `${API}/`], ["POST", `${API}/status`], ["GET", `${API}/files/`], ["GET", `${API}/files/a/b`], ["GET", `${API}/files/..`], ["GET", `${API}/files/a%2Fb`], ["GET", `${API}/status/`], ["get", `${API}/status`], ["GET", `${API}/:id`]])
+    for (const r of ROUTES) expect(findRoute(r.method, API + r.path.replace(":id", "abc").replace(":part", "2"))?.route).toBe(r);
+    for (const [m, p] of [["GET", "/api/content"], ["GET", API], ["GET", `${API}/`], ["POST", `${API}/status`], ["GET", `${API}/files/`], ["GET", `${API}/files/a/b`], ["GET", `${API}/files/a/0`], ["GET", `${API}/files/a/01`], ["GET", `${API}/files/a/9`], ["GET", `${API}/files/a/1/2`], ["PUT", `${API}/files/a`], ["GET", `${API}/packages/1/1`], ["GET", `${API}/files/..`], ["GET", `${API}/files/a%2Fb`], ["GET", `${API}/status/`], ["get", `${API}/status`], ["GET", `${API}/:id`]])
       expect(findRoute(m, p)).toBeUndefined();
   });
   it("accepts real values and refuses strange ones", async () => {
@@ -255,6 +284,18 @@ describe("the contract", () => {
     for (const [code, status] of Object.entries(ERRORS)) expect(errorOf(status, { error: code })).toBe(code);
     for (const [status, body] of [[401, "<html>"], [401, null], [401, {}], [200, { error: "not_connected" }], [403, { error: "not_connected" }], [500, { error: "toString" }], [429, { error: { code: 1027 } }]] as const) expect(errorOf(status, body)).toBe("server_busy");
   });
+  it("keeps every large body under one megabyte", () => {
+    expect(Math.max(...ROUTES.map(maxBody))).toBe(1024 * 1024);
+  });
+  it("stops files before cards, and both before the limit of the free plan", () => {
+    const max = DEFAULT_MAX_BYTES;
+    expect(max).toBeLessThan(1_000_000_000);
+    expect([0, 0.8 * max - 1, 0.8 * max, max - KEPT_FOR_PACKAGES - MAX_BODY, max - KEPT_FOR_PACKAGES - MAX_BODY + 1, max - MAX_BODY, max - MAX_BODY + 1, 2 * max].map((n) => storageOf(n, max)))
+      .toEqual(["fine", "fine", "almost_full", "almost_full", "no_files", "no_files", "full", "full"]);
+    expect(Object.values(NOTICES).every((t) => /[آ-ی]/.test(t) && !/[a-z]/i.test(t))).toBe(true);
+    expect(nextDay(new Date("2026-12-31T23:59:59.999Z")).toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(nextDay(new Date("2026-02-28T00:00:00.000Z")).toISOString()).toBe("2026-03-01T00:00:00.000Z");
+  });
   it("reads the list of replaced packages", () => {
     expect(readReplaces(null)).toEqual([]);
     expect(readReplaces("3,4,4")).toEqual([3, 4]);
@@ -264,5 +305,5 @@ describe("the contract", () => {
 
 it("keeps the fixed values fixed", async () => {
   // Every device out there depends on them. A change here is a new version of the format.
-  expect(toBase64url(await crypto.sha256(utf8(JSON.stringify(VECTORS))))).toMatchInlineSnapshot(`"w4vAMfGs1A3zaEvcZ2t8lzyQX_e_Rqw8n5n09cRf1PY"`);
+  expect(toBase64url(await crypto.sha256(utf8(JSON.stringify(VECTORS))))).toMatchInlineSnapshot(`"NR8t45eY9bC7CyzGHQsrVoFwo9X4eu-C1iM_XEpBMao"`);
 });

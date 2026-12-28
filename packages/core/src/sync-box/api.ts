@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { BOX_EXTRA, isId, isVaultId, MAX_FILE, MAX_PACKAGE, MAX_WORD, type Role } from "./box";
+import { BOX_EXTRA, isId, isVaultId, MAX_BODY, MAX_PARTS, MAX_WORD, type Role } from "./box";
 
 /**
  * The contract between a device and the learner's own server. Used by both.
  *
  * No cookies. The token is in `Authorization: Bearer …`. Full devices also send the vault they belong to.
- * Packages and files travel as bytes, so the server passes them on without reading them. Everything else is JSON.
+ * Packages and parts of files travel as bytes, so the server passes them on without reading them. Everything else is JSON.
  */
 export const API = "/api/sync/v1";
 export const API_VERSION = 1;
@@ -13,10 +13,12 @@ export const VAULT_HEADER = "x-lingos-vault";
 export const INVITE_MINUTES = 10;
 /** A list of packages holds at most this many. */
 export const LIST_LIMIT = 200;
+/** The server forgets a file when no part has arrived for this long and some are missing. The device then starts again. */
+export const UNFINISHED_DAYS = 7;
 
 export const ERRORS = {
   invalid: 400, not_connected: 401, not_allowed: 403, missing: 404, expired: 410, already_set_up: 409, vault_changed: 409,
-  too_large: 413, server_full: 507, server_busy: 503, update_app: 426,
+  too_large: 413, daily_limit: 429, server_full: 507, server_busy: 503, update_app: 426,
 } as const;
 export type ErrorCode = keyof typeof ERRORS;
 
@@ -42,9 +44,13 @@ export const ROUTES = [
   { method: "GET", path: "/packages/:id", access: "full" },
   /** Bytes. `:id` is the package's own id. ?replaces=1,2 when tidying. */
   { method: "PUT", path: "/packages/:id", access: "full" },
+  /** Which parts are there. 404 when none is. */
   { method: "GET", path: "/files/:id", access: "full" },
-  { method: "PUT", path: "/files/:id", access: "full" },
   { method: "DELETE", path: "/files/:id", access: "full" },
+  /** Bytes. 404 until every part is there, so nobody gets half a file. */
+  { method: "GET", path: "/files/:id/:part", access: "full" },
+  /** Bytes. ?of=<how many parts>. A part that is there already is kept, so sending it again changes nothing. */
+  { method: "PUT", path: "/files/:id/:part", access: "full" },
   { method: "GET", path: "/words", access: "full" },
   { method: "DELETE", path: "/words/:id", access: "full" },
   /** The only thing an extension can do, besides disconnecting itself. */
@@ -53,13 +59,15 @@ export const ROUTES = [
 export type Route = (typeof ROUTES)[number];
 
 /** `pathname` starts after the address. Undefined for everything that is not in the list. */
-export function findRoute(method: string, pathname: string): { route: Route; id?: string } | undefined {
+export function findRoute(method: string, pathname: string): { route: Route; id?: string; part?: number } | undefined {
   if (!pathname.startsWith(`${API}/`)) return undefined;
-  const [name, id, ...more] = pathname.slice(API.length + 1).split("/");
-  if (more.length || (id !== undefined && !isId(id))) return undefined;
-  const route = ROUTES.find((r) => r.method === method && r.path === (id === undefined ? `/${name}` : `/${name}/:id`));
-  return route && { route, id };
+  const [name, id, part, ...more] = pathname.slice(API.length + 1).split("/");
+  if (more.length || (id !== undefined && !isId(id)) || (part !== undefined && !readPart(part))) return undefined;
+  const route = ROUTES.find((r) => r.method === method && r.path === `/${name}${id === undefined ? "" : "/:id"}${part === undefined ? "" : "/:part"}`);
+  return route && { route, id, part: readPart(part) };
 }
+/** The number of a part, or how many there are. Undefined when there can be no such part. */
+export const readPart = (text: string | null | undefined) => (/^[1-9]\d?$/.test(text ?? "") && Number(text) <= MAX_PARTS ? Number(text) : undefined);
 export const mayUse = (role: Role | undefined, route: Route) => route.access === "open" || (role !== undefined && (route.access === "any" || route.access === role));
 
 const base64url = (min: number, max: number) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/);
@@ -105,6 +113,8 @@ export const Answers = {
   recovery: z.object({ recoveryVersion: whole }),
   packages: z.object({ items: z.array(z.object({ seq: whole, id, bytes: whole })).max(LIST_LIMIT), more: z.boolean() }),
   sent: z.object({ seq: whole }),
+  /** For `GET /files/:id` and after each part. The file is complete when `missing` is empty. */
+  file: z.object({ of: whole.min(1).max(MAX_PARTS), missing: z.array(whole.min(1).max(MAX_PARTS)).max(MAX_PARTS) }),
   /** `inviteHash` is what the locked words key is tied to. */
   words: z.object({ keys: z.array(z.object({ deviceId: id, inviteHash: hash, body: lockedKey })), items: z.array(z.object({ id, deviceId: id, body: base64url(1, chars(MAX_WORD + BOX_EXTRA)) })) }),
 };
@@ -112,7 +122,7 @@ export type RequestOf<K extends keyof typeof Requests> = z.infer<(typeof Request
 export type AnswerOf<K extends keyof typeof Answers> = z.infer<(typeof Answers)[K]>;
 
 /** Largest body in bytes. JSON bodies other than words are small. */
-export const maxBody = (r: Route) => (r.path === "/packages/:id" ? MAX_PACKAGE + BOX_EXTRA : r.path === "/files/:id" ? MAX_FILE + BOX_EXTRA : r.path === "/words" ? 32 * 1024 : 4 * 1024);
+export const maxBody = (r: Route) => (r.path === "/packages/:id" || r.path === "/files/:id/:part" ? MAX_BODY : r.path === "/words" ? 32 * 1024 : 4 * 1024);
 
 /** The packages a tidied one takes the place of. Undefined when the text is wrong. */
 export function readReplaces(text: string | null): number[] | undefined {
@@ -129,3 +139,28 @@ export function errorOf(status: number, body: unknown): ErrorCode {
   const code = (body as { error?: unknown } | null)?.error;
   return typeof code === "string" && Object.hasOwn(ERRORS, code) && ERRORS[code as ErrorCode] === status ? (code as ErrorCode) : "server_busy";
 }
+
+/**
+ * Storage. On Cloudflare's free plan one server holds at most 1 GB, so it stops by itself before that. The last part is
+ * kept for packages: pictures and sounds stop first, then cards and answers. Tidying always works, because it frees space.
+ */
+export const DEFAULT_MAX_BYTES = 900_000_000;
+export const KEPT_FOR_PACKAGES = 50_000_000;
+export type Storage = "fine" | "almost_full" | "no_files" | "full";
+export function storageOf(usedBytes: number, maxBytes: number): Storage {
+  if (usedBytes + MAX_BODY > maxBytes) return "full";
+  if (usedBytes + MAX_BODY > maxBytes - KEPT_FOR_PACKAGES) return "no_files";
+  return usedBytes >= maxBytes * 0.8 ? "almost_full" : "fine";
+}
+
+/** What the learner reads. Practice, review and saving on the device never wait for any of these. */
+export const NOTICES: Record<Exclude<Storage, "fine"> | "daily_limit" | "server_busy" | "file_too_large", string> = {
+  almost_full: "سرورت دارد پر می‌شود. بیشتر جا را عکس‌ها و صداها گرفته‌اند. فعلاً همه‌چیز همگام می‌شود.",
+  no_files: "سرورت برای عکس و صدای تازه جا ندارد. آن‌ها روی همین دستگاه می‌مانند. کارت‌ها و پاسخ‌ها هنوز همگام می‌شوند.",
+  full: "سرورت پر است. کار تازه روی همین دستگاه می‌ماند. تمرین و مرور ادامه دارد.",
+  daily_limit: "سهم رایگان امروز سرورت تمام شد. همگام‌سازی بعداً خودش ادامه پیدا می‌کند. تمرین و مرور ادامه دارد.",
+  server_busy: "سرورت الان جواب نمی‌دهد. همگام‌سازی بعداً خودش ادامه پیدا می‌کند. تمرین و مرور ادامه دارد.",
+  file_too_large: "این فایل برای همگام‌سازی بزرگ است و روی همین دستگاه می‌ماند. خود کارت همگام می‌شود.",
+};
+/** The free daily limits start again at midnight UTC. Before that, trying again only wastes requests. */
+export const nextDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));

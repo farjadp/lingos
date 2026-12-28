@@ -10,6 +10,7 @@ import { BoxError, derive, fromBase64url, randomBytes, toBase64url, utf8, type B
  *   the rest      AES-256-GCM, with its 16-byte tag at the end
  *
  * Each box is tied to its purpose, the vault and its own id. A box moved to another place does not open.
+ * A part of a file is also tied to its number and to how many parts there are.
  *
  *   data key   32 random bytes, on full devices only. Locks packages, files and the words keys
  *   words key  32 random bytes for each extension. Locks the words it adds, and opens nothing else
@@ -23,12 +24,14 @@ type Purpose = "package" | "file" | "recovery" | "invite-full" | "invite-words" 
 
 const VERSION = 1, IV = 12, TAG = 16, KEY = 32;
 export const BOX_EXTRA = 1 + IV + TAG;
-const MiB = 1024 * 1024;
-/** A package is filled up to here. */
-export const PACKAGE_TARGET = MiB;
-/** One record that is larger still travels, alone, up to here. */
-export const MAX_PACKAGE = 4 * MiB;
-export const MAX_FILE = 7 * MiB;
+/** No body is larger than this. A free server may compute for 10 ms for each request, and larger bodies come close. */
+export const MAX_BODY = 1024 * 1024;
+export const MAX_PACKAGE = MAX_BODY - BOX_EXTRA;
+/** Every part of a file has this many bytes, only the last one may have fewer. */
+export const FILE_PART = MAX_BODY - BOX_EXTRA;
+export const MAX_FILE = 7 * 1024 * 1024;
+export const partCount = (fileBytes: number) => Math.max(1, Math.ceil(fileBytes / FILE_PART));
+export const MAX_PARTS = partCount(MAX_FILE);
 export const MAX_WORD = 16 * 1024;
 
 const ID = /^[A-Za-z0-9_~-]{1,100}$/;
@@ -43,14 +46,17 @@ export const newVaultId = newId;
 export const newToken = (crypto: BoxCrypto) => toBase64url(randomBytes(crypto, KEY));
 export const newDataKey = (crypto: BoxCrypto) => randomBytes(crypto, KEY) as DataKey;
 
-function about(purpose: Purpose, vaultId: string, id: string): Bytes {
+/** `n` counts from 1. */
+interface Part { n: number; of: number }
+
+function about(purpose: Purpose, vaultId: string, id: string, part?: Part): Bytes {
   if (!isVaultId(vaultId) || !isId(id)) throw new BoxError("invalid");
-  return utf8(`lingos/1/${purpose}/${vaultId}/${id}`);
+  return utf8(`lingos/1/${purpose}/${vaultId}/${id}${part ? `/${part.n}/${part.of}` : ""}`);
 }
 const isKey = (key: unknown): key is Bytes => key instanceof Uint8Array && key.length === KEY;
 
-async function lock(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: string, id: string, plain: Bytes, max: number): Promise<Bytes> {
-  const where = about(purpose, vaultId, id);
+async function lock(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: string, id: string, plain: Bytes, max: number, part?: Part): Promise<Bytes> {
+  const where = about(purpose, vaultId, id, part);
   if (!isKey(key) || !(plain instanceof Uint8Array)) throw new BoxError("invalid");
   if (plain.length > max) throw new BoxError("too_large");
   const iv = randomBytes(crypto, IV);
@@ -68,8 +74,8 @@ async function lock(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: st
   return box;
 }
 
-async function open(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: string, id: string, box: Bytes, max: number): Promise<Bytes> {
-  const where = about(purpose, vaultId, id);
+async function open(crypto: BoxCrypto, key: Bytes, purpose: Purpose, vaultId: string, id: string, box: Bytes, max: number, part?: Part): Promise<Bytes> {
+  const where = about(purpose, vaultId, id, part);
   if (!isKey(key)) throw new BoxError("invalid");
   if (!(box instanceof Uint8Array) || box.length < BOX_EXTRA) throw new BoxError("damaged");
   if (box.length > max + BOX_EXTRA) throw new BoxError("too_large");
@@ -111,8 +117,8 @@ export async function openPackage(crypto: BoxCrypto, key: DataKey, vaultId: stri
   return records;
 }
 
-/** Shares records out over packages, in order. `tooLarge` can never be sent, and must not stop the others. */
-export function splitRecords<T>(records: Iterable<T>, target = PACKAGE_TARGET): { packages: T[][]; tooLarge: T[] } {
+/** Fills packages up to the limit, in order. `tooLarge` can never be sent, and must not stop the others. */
+export function splitRecords<T>(records: Iterable<T>): { packages: T[][]; tooLarge: T[] } {
   const packages: T[][] = [], tooLarge: T[] = [];
   const empty = packed([]).length;
   let now: T[] = [], size = empty;
@@ -122,7 +128,7 @@ export function splitRecords<T>(records: Iterable<T>, target = PACKAGE_TARGET): 
       tooLarge.push(r);
       continue;
     }
-    if (now.length && size + bytes > target) {
+    if (now.length && size + bytes > MAX_PACKAGE) {
       packages.push(now);
       now = [];
       size = empty;
@@ -134,10 +140,34 @@ export function splitRecords<T>(records: Iterable<T>, target = PACKAGE_TARGET): 
   return { packages, tooLarge };
 }
 
-// Pictures and sounds, whole, under the id they already have.
+// Pictures and sounds, in parts, under the id they already have. The content of an id never changes, so an upload can
+// go on later, or on another device, with only the parts that are missing.
 
-export const lockFile = (crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, file: Bytes) => lock(crypto, key, "file", vaultId, id, file, MAX_FILE);
-export const openFile = (crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, box: Bytes) => open(crypto, key, "file", vaultId, id, box, MAX_FILE);
+/** Part `n` of a file, counted from 1. */
+export async function lockFilePart(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, file: Bytes, n: number): Promise<Bytes> {
+  if (!(file instanceof Uint8Array)) throw new BoxError("invalid");
+  if (file.length > MAX_FILE) throw new BoxError("too_large");
+  const of = partCount(file.length);
+  if (!Number.isInteger(n) || n < 1 || n > of) throw new BoxError("invalid");
+  return lock(crypto, key, "file", vaultId, id, file.slice((n - 1) * FILE_PART, n * FILE_PART), FILE_PART, { n, of });
+}
+
+/** All parts in order. One that is missing, repeated, swapped, cut off or from another file stops everything. */
+export async function openFile(crypto: BoxCrypto, key: DataKey, vaultId: string, id: string, parts: readonly Bytes[]): Promise<Bytes> {
+  const of = parts.length;
+  if (!of) throw new BoxError("damaged");
+  if (of > MAX_PARTS) throw new BoxError("too_large");
+  const opened: Bytes[] = [];
+  for (const [i, box] of parts.entries()) {
+    const plain = await open(crypto, key, "file", vaultId, id, box, FILE_PART, { n: i + 1, of });
+    if (i < of - 1 ? plain.length !== FILE_PART : of > 1 && !plain.length) throw new BoxError("damaged");
+    opened.push(plain);
+  }
+  const file = new Uint8Array(opened.reduce((n, p) => n + p.length, 0));
+  if (file.length > MAX_FILE) throw new BoxError("too_large");
+  opened.forEach((p, i) => file.set(p, i * FILE_PART));
+  return file;
+}
 
 // Keys inside boxes. They travel in JSON, so as base64url.
 

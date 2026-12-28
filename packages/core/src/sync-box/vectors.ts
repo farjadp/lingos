@@ -1,4 +1,4 @@
-import { inviteId, lockFile, lockPackage, lockRecovery, lockWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey, storedHash, type DataKey, type WordsKey } from "./box";
+import { FILE_PART, inviteId, lockFilePart, lockPackage, lockRecovery, lockWord, openFile, openInvite, openPackage, openRecovery, openWord, openWordsKey, storedHash, type DataKey, type WordsKey } from "./box";
 import { readCode, type Code, type CodeKind } from "./codes";
 import { BoxError, fromBase64url, randomBytes, toBase64url, type BoxCrypto, type Bytes } from "./crypto";
 
@@ -36,7 +36,11 @@ export const VECTORS = {
   package: "AaChoqOkpaanqKmqq506Cg9_-i6dEADkvHUes_xK9yIy-9NgVr5tR_QbhkQj_lQhjcBMJx9lvtx70P5bXp6eZGRAsnsdKnwxfMwV6dzbnvgyTXq-1EGsAFY3KWBeJ3dfBYk",
   file: "AAEC_f7_",
   fileId: "file-1",
-  lockedFile: "AaChoqOkpaanqKmqq-YZftC7NPhXXDfUs5PN_KMh69vdW_k",
+  lockedFile: "AaChoqOkpaanqKmqq-YZftC7NOn4Lf134qZ5JqhqereUa2Y",
+  /** The last part, and the SHA-256 of the first, of a file of two parts. Byte `i` of the file is `i * 31`. */
+  twoPartsId: "file-2",
+  twoPartsFirst: "TM3GLh9mcZFcidqWV2DWWavuhc0vjlotxyZY1J-XBVc",
+  twoPartsLast: "AaChoqOkpaanqKmqq5uEx4Z1bfqTYlDiPIJfzLpXGTk",
   word: {
     headword: "to follow up",
     fa: "پیگیری کردن",
@@ -82,8 +86,8 @@ export async function checkVectors(crypto: BoxCrypto, v: typeof VECTORS = VECTOR
   await check("open words key", async () => toBase64url(await openWordsKey(crypto, data, v.vaultId, v.wordsInviteHash, v.lockedWordsKey)) === v.wordsKey);
   await check("lock package", async () => toBase64url(await lockPackage(fixed, data, v.vaultId, v.packageId, v.records)) === v.package);
   await check("open package", async () => same(await openPackage(crypto, data, v.vaultId, v.packageId, b(v.package)), v.records));
-  await check("lock file", async () => toBase64url(await lockFile(fixed, data, v.vaultId, v.fileId, b(v.file))) === v.lockedFile);
-  await check("open file", async () => toBase64url(await openFile(crypto, data, v.vaultId, v.fileId, b(v.lockedFile))) === v.file);
+  await check("lock file", async () => toBase64url(await lockFilePart(fixed, data, v.vaultId, v.fileId, b(v.file), 1)) === v.lockedFile);
+  await check("open file", async () => toBase64url(await openFile(crypto, data, v.vaultId, v.fileId, [b(v.lockedFile)])) === v.file);
   await check("lock word", async () => (await lockWord(fixed, words, v.vaultId, v.wordId, v.word)) === v.lockedWord);
   await check("open word", async () => same(await openWord(crypto, words, v.vaultId, v.wordId, v.lockedWord), v.word));
 
@@ -97,12 +101,18 @@ export async function checkVectors(crypto: BoxCrypto, v: typeof VECTORS = VECTOR
   await refuses("cut off", () => openPackage(crypto, data, v.vaultId, v.packageId, box.slice(0, -1)));
   await refuses("other id", () => openPackage(crypto, data, v.vaultId, "package-2", box));
   await refuses("other vault", () => openPackage(crypto, data, `${v.vaultId.slice(0, -1)}A`, v.packageId, box));
-  await refuses("other purpose", () => openFile(crypto, data, v.vaultId, v.packageId, box));
+  await refuses("other purpose", () => openFile(crypto, data, v.vaultId, v.packageId, [box]));
   await refuses("other key", () => openPackage(crypto, words as Bytes as DataKey, v.vaultId, v.packageId, box));
-  await check("one megabyte", async () => {
-    const big = Uint8Array.from({ length: 1024 * 1024 }, (_, i) => (i * 31) & 255);
-    const back = await openFile(crypto, data, v.vaultId, "big", await lockFile(crypto, data, v.vaultId, "big", big));
+  const big = Uint8Array.from({ length: FILE_PART + 3 }, (_, i) => (i * 31) & 255);
+  const part = (c: BoxCrypto, n: number) => lockFilePart(c, data, v.vaultId, v.twoPartsId, big, n);
+  await check("lock two parts", async () =>
+    toBase64url(await crypto.sha256(await part(fixed, 1))) === v.twoPartsFirst && toBase64url(await part(fixed, 2)) === v.twoPartsLast);
+  await check("open two parts", async () => {
+    const back = await openFile(crypto, data, v.vaultId, v.twoPartsId, [await part(crypto, 1), b(v.twoPartsLast)]);
     return back.length === big.length && back.every((x, i) => x === big[i]);
   });
+  const [first, last] = await Promise.all([part(crypto, 1), part(crypto, 2)]).catch(() => [box, box]);
+  for (const [name, parts] of Object.entries({ missing: [first], repeated: [first, first], swapped: [last, first], "too many": [first, last, last] }))
+    await refuses(`parts ${name}`, () => openFile(crypto, data, v.vaultId, v.twoPartsId, parts));
   return failed;
 }
