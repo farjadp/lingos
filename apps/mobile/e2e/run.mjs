@@ -1,0 +1,344 @@
+// Checks the mobile app in a phone-sized browser, against the real server with a fake AI service.
+// This finds mistakes in screens and rules. It does not replace a test on a real phone.
+// Run `npm run build` in the root and `npm run bundle` here first. Usage: npm run e2e [-- --shots=folder]
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import path from "node:path";
+import { chromium } from "playwright";
+import { KEY, PASSWORD, startServer } from "../../web/e2e/server.mjs";
+
+const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
+if (shots) mkdirSync(shots, { recursive: true });
+const dist = path.join(import.meta.dirname, "../dist");
+const TYPES = { ".js": "text/javascript", ".html": "text/html", ".ttf": "font/ttf", ".png": "image/png", ".ico": "image/x-icon" };
+const site = createServer((req, res) => {
+  const file = path.join(dist, path.normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)));
+  const f = file.startsWith(dist) && path.extname(file) && existsSync(file) ? file : path.join(dist, "index.html");
+  res.setHeader("content-type", TYPES[path.extname(f)] ?? "application/octet-stream");
+  res.end(readFileSync(f));
+});
+const SERVER_PORT = Number(process.env.E2E_PORT ?? 4181);
+const { base: SERVER, ai, tmp, stop, log } = await startServer(SERVER_PORT);
+await new Promise((r) => site.listen(0, "127.0.0.1", r));
+const M = `http://127.0.0.1:${site.address().port}`;
+
+let failed = 0;
+const ok = (name, cond) => {
+  console.log(`${cond ? "PASS" : "FAIL"} ${name}`);
+  if (!cond) failed++;
+};
+const errs = [];
+let br;
+try {
+  br = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  const ctx = await br.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1, acceptDownloads: true });
+  ctx.setDefaultTimeout(8000);
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errs.push(`${p.url()} ${e.message}`));
+  p.on("dialog", (d) => d.accept());
+  const shot = (name) => shots && p.waitForTimeout(400).then(() => p.screenshot({ path: path.join(shots, `m-${name}.png`) }));
+  const btn = (t) => p.getByRole("button", { name: t, exact: true }).filter({ visible: true }).first();
+  const see = (t) => p.getByText(t).filter({ visible: true }).first().waitFor();
+  const gone = async (t) => (await p.getByText(t).filter({ visible: true }).count()) === 0;
+  const box = (l) => p.getByLabel(l, { exact: true }).filter({ visible: true }).locator("visible=true").first();
+  const go = (u) => p.goto(M + u);
+  const db = () => p.evaluate(() => {
+    const d = JSON.parse(localStorage.getItem("lingos-mobile") ?? "{}");
+    return Object.fromEntries(Object.entries(d).map(([t, rows]) => [t, Object.values(rows).map((r) => JSON.parse(r))]));
+  });
+
+  /** Longer than the short time in which a new button ignores taps. */
+  const settle = () => p.waitForTimeout(450);
+
+  // ---------- First start, no server ----------
+  await go("/");
+  await see("امروز کجا دنبال کلمه گشتی؟");
+  await shot("today");
+  ok("opens with content and no server", (await db()).situations.length > 0);
+
+  // ---------- Practice ----------
+  await btn("یک پاسخ تمرین کن").click();
+  await box("پاسخ تو").waitFor();
+  const sample = (await db()).exercises.find((e) => e.kind === "base" && e.sample).sample;
+  ok("sample is hidden before the first answer", await gone(sample) && await gone("نمونه را نشان بده"));
+  await box("پاسخ تو").fill("We need more one week.");
+  await shot("answer");
+  // A small window is what is left when the keyboard is open.
+  await p.setViewportSize({ width: 390, height: 420 });
+  const main = await btn("ثبت پاسخ").boundingBox();
+  ok("main button is in reach above the keyboard", main.y >= 0 && main.y + main.height <= 420);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await btn("ثبت پاسخ").dblclick();
+  await box("بازنویسی").waitFor();
+  ok("a double tap saves one answer", (await db()).attempts.length === 1);
+  await btn("نمونه را نشان بده").click();
+  await see(sample);
+  await btn("یک نکته بگو").click();
+  await see("هنوز به سرور وصل نیستی");
+  ok("AI without a server: clear message, nothing sent", ai.seen.length === 0);
+  await box("بازنویسی").fill("We need one more week.");
+  await box("عبارتی که می‌خواهی یادت بماند (اختیاری)").fill("one more week");
+  await box("خطایی که تکرار می‌کنی (اختیاری)").fill("ترتیب عدد");
+  await shot("rewrite");
+  await btn("ثبت و پایان").click();
+  await see("ثبت شد");
+  await btn("دیدن تاریخچه").click();
+  await see("We need more one week.");
+  await shot("insights");
+  let d = await db();
+  ok("first answer, rewrite, card and error are saved", d.attempts[0].firstAnswer === "We need more one week." && d.attempts[0].rewrite === "We need one more week."
+    && d.attempts[0].usedSample && d.cards.some((c) => c.back === "one more week") && d.occurrences.length === 1);
+
+  // The new-situation test
+  const test = d.exercises.find((e) => e.kind === "transfer" && e.situationId === d.attempts[0].situationId);
+  await go(`/run?id=${test.id}`);
+  await see("فردا این آزمون را بده");
+  await box("پاسخ تو").fill("Could we move it to Monday?");
+  await btn("ثبت پاسخ").click();
+  await see("به پاسخت امتیاز بده");
+  await settle();
+  ok("the learner must give a score first", await btn("ثبت و پایان").isDisabled());
+  await p.getByRole("radio", { name: /۱/ }).click();
+  await btn("ثبت و پایان").click();
+  await see("ثبت شد");
+  ok("score is saved", (await db()).attempts[1].transferScore === 1);
+
+  // ---------- Review ----------
+  await go("/review");
+  await btn("پاسخ را نشان بده").waitFor();
+  await shot("review");
+  await btn("پاسخ را نشان بده").dblclick();
+  await p.getByRole("button", { name: /خوب/ }).waitFor();
+  ok("a double tap on show does not grade the card", !(await db()).reviews?.length);
+  await settle();
+  await shot("review-open");
+  await p.getByRole("button", { name: /خوب/ }).dblclick();
+  await btn("پاسخ را نشان بده").waitFor();
+  d = await db();
+  ok("two quick taps save one review and keep the next answer hidden", d.reviews.length === 1);
+  await settle();
+
+  // ---------- No network ----------
+  await ctx.setOffline(true);
+  await btn("پاسخ را نشان بده").click();
+  await settle();
+  await p.getByRole("button", { name: /سخت/ }).click();
+  await btn("پاسخ را نشان بده").waitFor();
+  ok("review works with no network", (await db()).reviews.length === 2);
+  await ctx.setOffline(false);
+  const before = JSON.stringify(await db());
+  await p.reload();
+  await btn("پاسخ را نشان بده").waitFor();
+  ok("data stays after closing the app", JSON.stringify(await db()) === before);
+
+  // ---------- Words ----------
+  await go("/words");
+  await box("فارسی یا انگلیسی").fill("viable");
+  await see("فرقش با کلمه‌های نزدیک");
+  await shot("word");
+  await btn("افزودن به مرور").click();
+  await see("به دستهٔ «واژه‌ها» اضافه شد.");
+  await btn("املایش را تمرین کن").click();
+  await box("آنچه شنیدی").fill("vaible");
+  await btn("بررسی").click();
+  await see("این‌طور نوشته می‌شود");
+  ok("word saved and spelling checked", true);
+
+  // ---------- Chat without a server ----------
+  await go("/chat?partner=p-maya");
+  await box("جواب تو").fill("We need more one week.");
+  await btn("ارسال").click();
+  await see("هنوز به سرور وصل نیستی");
+  ok("chat without a server: message shown, text kept", (await box("جواب تو").inputValue()) === "We need more one week." && !(await db()).chats?.length);
+
+  // ---------- Server ----------
+  await go("/settings");
+  await box("نشانی سرور").fill("http://example.com");
+  await btn("ذخیره و وصل شدن").click();
+  await see("فقط https قبول است");
+  await box("نشانی سرور").fill(`localhost:${SERVER_PORT}`);
+  await box("کلید دسترسی").fill(KEY);
+  await btn("ذخیره و وصل شدن").click();
+  await see("وصل شد و محتوای تازه آمد.");
+  await shot("settings");
+  ok("connects to the server; plain http only at home", (await p.evaluate(() => localStorage.getItem("lingos-connection"))).includes(SERVER));
+
+  // Turn AI on in the admin panel, as the owner would.
+  const a0 = await (await br.newContext()).newPage();
+  a0.setDefaultTimeout(8000);
+  await a0.goto(`${SERVER}/admin/login`);
+  await a0.fill("#password", PASSWORD);
+  await a0.click("button:has-text('ورود')");
+  await a0.waitForSelector("h1:has-text('نمای کلی')");
+  await a0.goto(`${SERVER}/admin/ai`);
+  for (const k of ["chat", "analysis", "vision"]) await a0.fill(`#${k}-m`, "test-model");
+  await a0.check("input[type=checkbox]");
+  await a0.click("button:text-is('ذخیره')");
+  await a0.waitForSelector("text=ذخیره شد");
+
+  await go("/chat?partner=p-maya");
+  await box("جواب تو").fill("We need more one week.");
+  await btn("ارسال").click();
+  await see("Got it. What changed?");
+  await see("بگو: We need one more week.");
+  await btn("نکتهٔ مربی").click();
+  await see("عدد قبل از more می‌آید.");
+  await shot("chat");
+  d = await db();
+  ok("chat turn is saved", d.chats.length === 1 && d.messages.length === 3);
+  ai.down = true;
+  await box("جواب تو").fill("Second try.");
+  await btn("ارسال").click();
+  await p.waitForFunction(() => document.querySelector("[aria-live=polite]"));
+  await btn("ارسال").waitFor();
+  ok("a failed turn keeps the text and saves nothing", (await box("جواب تو").inputValue()) === "Second try." && (await db()).messages.length === 3);
+  ai.down = false;
+
+  // ---------- Translate ----------
+  const n1 = ai.seen.length;
+  await go("/translate");
+  await box("متن").fill("می‌خواهم پاستا بخورم");
+  await see("چیزی فرستاده نشد");
+  ok("ready-made audiences need no AI", ai.seen.length === n1);
+  await shot("audiences");
+  await btn("ترجمه با هوش مصنوعی").click();
+  await see("Could we meet tomorrow?");
+  ok("AI translation works", ai.seen.length === n1 + 1);
+
+  // ---------- Photo ----------
+  const pick = async () => {
+    const chooser = p.waitForEvent("filechooser");
+    await btn("انتخاب از گالری").click();
+    await (await chooser).setFiles(path.join(import.meta.dirname, "../assets/icon.png"));
+    await btn("ارسال عکس").waitFor();
+  };
+  await go("/photo");
+  const n2 = ai.seen.length;
+  const cards = (await db()).cards.length;
+  await pick();
+  ok("photo waits for a click", ai.seen.length === n2);
+  await btn("ارسال عکس").click();
+  await see("یک کتری روی اجاق.");
+  ok("photo is sent as a small JPEG", ai.seen.at(-1).includes("data:image/jpeg;base64,"));
+  await shot("photo");
+  await btn("فعلاً نه").click();
+  ok("saying no saves nothing", (await db()).cards.length === cards);
+  await pick();
+  await btn("ارسال عکس").click();
+  await see("یک کتری روی اجاق.");
+  await p.getByRole("checkbox").first().click();
+  await btn("افزودن انتخاب‌ها به مرور").click();
+  await see("به دستهٔ «از عکس‌ها» رفت");
+  ok("only the chosen word is saved", (await db()).cards.length === cards + 1);
+
+  // ---------- Own partner ----------
+  await go("/talk");
+  await btn("ساختن هم‌صحبت").waitFor();
+  await shot("talk");
+  await btn("ساختن هم‌صحبت").click();
+  await box("نام").fill("Sam");
+  await box("نقش").fill("مدیر خرید");
+  await btn("ذخیره").click();
+  await see("مدیر خرید");
+  ok("own partner is saved", (await db()).meta.some((m) => m.key === "customPartner" && m.value.name === "Sam"));
+
+  // ---------- Decks and errors ----------
+  await go("/decks");
+  await box("نام دسته").fill("گزارش");
+  await btn("ساختن دسته").click();
+  await see(/^گزارش$/);
+  await box("روی کارت (سؤال یا نشانه)").fill("سلام");
+  await box("پشت کارت (عبارت هدف)").fill("Hello");
+  await btn("افزودن کارت").click();
+  await see("کارت اضافه شد");
+  d = await db();
+  ok("card goes to the new deck", d.cards.find((c) => c.back === "Hello").deckId === d.decks.find((x) => x.name === "گزارش").id);
+  await shot("decks");
+  await btn("حذف دسته").click();
+  await p.waitForFunction((n) => Object.keys(JSON.parse(localStorage.getItem("lingos-mobile")).decks).length === n - 1, d.decks.length);
+  ok("deleting a deck removes its cards", (await db()).cards.length < d.cards.length);
+  await go("/errors");
+  await btn("ویرایش").click();
+  await box("صورت اصلاح‌شده").fill("We need one more week, please.");
+  await btn("ذخیرهٔ اصلاح").click();
+  await see("We need one more week, please.");
+  await btn("دوباره تمرین کن").click();
+  await see("به دستهٔ «خطاهای من» اضافه شد.");
+  await shot("errors");
+  ok("error can be edited and practised", true);
+
+  // ---------- Backup: phone to web and back ----------
+  await go("/settings");
+  const dl = p.waitForEvent("download");
+  await btn("گرفتن فایل پشتیبان").click();
+  const file = path.join(tmp, "phone.json");
+  await (await dl).saveAs(file);
+  await see("فایل پشتیبان ساخته شد");
+  const text = readFileSync(file, "utf8");
+  ok("backup has no key and no address", !text.includes(KEY) && !text.includes(String(SERVER_PORT)));
+  const w = await (await br.newContext({ acceptDownloads: true })).newPage();
+  w.setDefaultTimeout(8000);
+  w.on("dialog", (x) => x.accept());
+  await w.goto(`${SERVER}/settings`);
+  await w.setInputFiles("input[type=file]", file);
+  await w.waitForSelector("text=بازیابی انجام شد");
+  await w.goto(`${SERVER}/insights`);
+  await w.waitForSelector("text=We need more one week.");
+  ok("phone backup opens in the web app", true);
+  await w.goto(`${SERVER}/settings`);
+  const wd = w.waitForEvent("download");
+  await w.getByRole("button", { name: /پشتیبان/ }).first().click();
+  const webFile = path.join(tmp, "web.json");
+  await (await wd).saveAs(webFile);
+
+  await btn("پاک کردن دادهٔ این گوشی").click();
+  await see("همه چیز از این گوشی پاک شد.");
+  ok("wipe leaves nothing", !(await db()).cards.length && !(await db()).messages.length);
+  const restore = async (f) => {
+    const ch = p.waitForEvent("filechooser");
+    await btn("بازیابی از فایل").click();
+    await (await ch).setFiles(f);
+  };
+  const badFile = path.join(tmp, "bad.json");
+  writeFileSync(badFile, '{"format":"lingos-backup","version":2,"data":{"cards":[{"id":1}]}}');
+  await restore(badFile);
+  await p.waitForFunction(() => document.querySelector("[aria-live=polite]"));
+  ok("a broken file changes nothing", !(await db()).cards.length);
+  await restore(webFile);
+  await see("بازیابی انجام شد.");
+  const a = JSON.parse(text).data;
+  const b = await db();
+  const ids = (l) => (l ?? []).map((x) => x.id).sort().join();
+  ok("web backup opens in the phone app with the same data", ["cards", "reviews", "attempts", "occurrences", "messages", "chats"].every((t) => ids(a[t]) === ids(b[t]))
+    && a.cards.every((c) => JSON.stringify(b.cards.find((x) => x.id === c.id).fsrs) === JSON.stringify(c.fsrs)));
+
+  // ---------- Every screen at a narrow width ----------
+  await p.setViewportSize({ width: 360, height: 740 });
+  const bad = [];
+  for (const u of ["/", "/practice", "/review", "/words", "/talk", "/capture", "/translate", "/photo", "/chat?partner=p-maya", "/partner", "/more", "/decks", "/errors", "/insights", "/settings"]) {
+    await go(u);
+    await p.locator("[role=button]").first().waitFor();
+    await p.waitForTimeout(150);
+    const wide = await p.evaluate(() => [...document.querySelectorAll("#root *")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && e.checkVisibility() && (r.left < -1 || r.right > innerWidth + 1);
+    }).length);
+    if (wide) bad.push(`${u}(${wide})`);
+  }
+  ok(`nothing is cut at the sides ${bad.join(" ")}`, bad.length === 0);
+  ok(`no page errors ${errs.join(" | ")}`, errs.length === 0);
+} catch (e) {
+  failed++;
+  console.log("STOPPED", e.message.split("\n").slice(0, 8).join("\n"), e.stack.match(/run\.mjs:\d+/)?.[0]);
+  const page = br?.contexts()[0]?.pages()[0];
+  if (page) {
+    console.log("at", page.url(), (await page.innerText("body").catch(() => "")).slice(0, 700));
+    if (shots) await page.screenshot({ path: path.join(shots, "m-stopped.png") });
+  }
+  console.log(log().slice(-1000));
+} finally {
+  await br?.close();
+  site.close();
+  stop();
+}
+process.exit(failed ? 1 : 0);

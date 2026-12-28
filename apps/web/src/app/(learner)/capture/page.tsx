@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { CONTEXTS } from "@lingos/core";
 import { db, nowIso, uid } from "@/lib/db";
-
-const CONTEXTS = ["جلسه با مشتری", "جلسهٔ تیم", "گزارش مدیریتی", "بازبینی فنی", "روزمره"];
 
 export default function Capture() {
   const router = useRouter();

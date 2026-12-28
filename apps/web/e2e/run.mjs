@@ -1,58 +1,13 @@
-// End-to-end check in a real browser. Starts its own server, database and fake AI service.
+// End-to-end check in a real browser, on a real server with a fake AI service.
 // Run `npm run build` first. Usage: npm run e2e [-- --shots=folder]
-import { spawn } from "node:child_process";
-import { randomBytes, scryptSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
+import { KEY, PASSWORD, startServer } from "./server.mjs";
 
-const PORT = Number(process.env.E2E_PORT ?? 4180);
-const B = `http://localhost:${PORT}`;
 const shots = process.argv.find((a) => a.startsWith("--shots="))?.slice(8);
 if (shots) mkdirSync(shots, { recursive: true });
-const tmp = mkdtempSync(path.join(tmpdir(), "lingos-e2e-"));
-const PASSWORD = "a long test password";
-const KEY = "e2e-access-key-0123456789";
-const salt = randomBytes(16);
-const hash = `scrypt:${salt.toString("hex")}:${scryptSync(PASSWORD, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 1 << 26 }).toString("hex")}`;
-
-let aiDown = false;
-const seen = [];
-const mock = createServer((req, res) => {
-  let body = "";
-  req.on("data", (c) => (body += c));
-  req.on("end", () => {
-    res.setHeader("content-type", "application/json");
-    if (req.url === "/models") return res.end('{"data":[{"id":"test-model"}]}');
-    if (aiDown) { res.statusCode = 500; return res.end("{}"); }
-    const system = JSON.parse(body).messages[0].content;
-    seen.push(body);
-    const reply =
-      system.includes("Play this character") ? { reply: "Got it. What changed?", correction: "بگو: We need one more week." }
-      : system.includes("You are a coach") ? { idea: "گفتی زمان بیشتری لازم است.", rewrite: { original: "need more one week", better: "We need one more week.", why: "عدد قبل از more می‌آید." }, phrases: [{ en: "We need one more week.", fa: "یک هفتهٔ دیگر لازم داریم" }] }
-      : system.includes("Translate between") ? { direction: "fa-en", translation: "Could we meet tomorrow?", note: "مؤدبانه است.", alternatives: [{ audience: "دوست صمیمی", en: "Up for meeting tomorrow?", fa: "فردا ببینیم همو؟", why: "خودمانی‌تر" }] }
-      : system.includes("ONE point") ? { understood: "زمان کم است.", change: "تاریخ تازه را اضافه کن.", why: "شنونده باید بداند کی.", example: "Could we aim for October?", suggestedScore: system.includes("0 | 1 | 2") ? 1 : null }
-      : system.includes("in the photo") ? { summaryFa: "یک کتری روی اجاق.", textEn: null, words: [{ en: "stove", fa: "اجاق", example: "The stove is on." }, { en: "kettle", fa: "کتری", example: null }] }
-      : { ok: true };
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) } }], usage: { prompt_tokens: 5, completion_tokens: 5 } }));
-  });
-});
-await new Promise((r) => mock.listen(0, "127.0.0.1", r));
-
-const server = spawn(process.execPath, [new URL(import.meta.resolve("next/dist/bin/next")).pathname, "start", "-p", String(PORT)], {
-  cwd: path.join(import.meta.dirname, ".."),
-  env: {
-    ...process.env, NODE_ENV: "production", ADMIN_PASSWORD_HASH: hash, LINGOS_ACCESS_KEY: KEY,
-    DATABASE_URL: process.env.E2E_DATABASE_URL ?? "", LINGOS_DATA_DIR: path.join(tmp, "db"),
-    OPENAI_API_KEY: "fake", GEMINI_API_KEY: "", OPENAI_BASE_URL: `http://127.0.0.1:${mock.address().port}`,
-  },
-  stdio: ["ignore", "pipe", "pipe"],
-});
-let log = "";
-server.stdout.on("data", (d) => (log += d));
-server.stderr.on("data", (d) => (log += d));
+const { base: B, ai, tmp, stop, log } = await startServer(Number(process.env.E2E_PORT ?? 4180));
 
 let failed = 0;
 const ok = (name, cond) => {
@@ -62,11 +17,6 @@ const ok = (name, cond) => {
 const errs = [];
 let br;
 try {
-  for (let i = 0; ; i++) {
-    if (await fetch(`${B}/api/content`).then((r) => r.ok, () => false)) break;
-    if (i > 100) throw new Error("server did not start");
-    await new Promise((r) => setTimeout(r, 200));
-  }
   br = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   const open = async (opts = {}) => {
     const ctx = await br.newContext({ viewport: { width: 1100, height: 900 }, acceptDownloads: true, ...opts });
@@ -209,10 +159,10 @@ try {
   await p.fill("#answer", "September is hard because test need more time.");
   await p.click("text=ثبت پاسخ");
   await p.waitForSelector("#rewrite");
-  const before = seen.length;
+  const before = ai.seen.length;
   await p.click("text=یک نکته بگو");
   await p.waitForSelector("text=کلید دسترسی");
-  ok("no access key: clear message, nothing sent", seen.length === before);
+  ok("no access key: clear message, nothing sent", ai.seen.length === before);
   const s = await p.context().newPage();
   await s.goto(`${B}/settings`);
   await s.getByLabel("کلید دسترسی").fill(KEY);
@@ -252,7 +202,7 @@ try {
     const q = indexedDB.open("lingos");
     q.onsuccess = () => { const c = q.result.transaction(t).objectStore(t).count(); c.onsuccess = () => { q.result.close(); r(c.result); }; };
   }), t);
-  await p.click("text=پاسخ را نشان بده");
+  await p.dblclick("text=پاسخ را نشان بده");
   await p.waitForSelector(".grade");
   await p.evaluate(() => { const b = document.querySelectorAll(".grade")[2]; b.click(); b.click(); });
   await p.waitForSelector("text=پاسخ را نشان بده");
@@ -296,15 +246,15 @@ try {
   await shot(p, "web-words");
 
   await p.goto(`${B}/translate`);
-  const n1 = seen.length;
+  const n1 = ai.seen.length;
   await p.fill("#text", "می‌خواهم پاستا بخورم");
   await p.waitForSelector("text=Fancy grabbing some pasta?");
-  ok("ready-made audiences need no AI", seen.length === n1);
+  ok("ready-made audiences need no AI", ai.seen.length === n1);
   await shot(p, "web-translate");
   await p.fill("#text", "می‌شه فردا همدیگه رو ببینیم؟");
   await p.click("text=ترجمه با هوش مصنوعی");
   await p.waitForSelector("text=Up for meeting tomorrow?");
-  ok("AI translation with another audience", seen.length === n1 + 1);
+  ok("AI translation with another audience", ai.seen.length === n1 + 1);
 
   await p.goto(`${B}/talk`);
   await p.waitForSelector(".tile");
@@ -317,12 +267,12 @@ try {
   await p.waitForSelector("h2:has-text('Dana')");
   await p.locator(".tile", { hasText: "Aisha" }).getByText("شروع گفت‌وگو").click();
   await p.waitForSelector("text=Are we still on track?");
-  aiDown = true;
+  ai.down = true;
   await p.fill("#say", "We need more one week.");
   await p.click("button:has-text('ارسال')");
   await p.waitForSelector(".talk .error");
   ok("message stays after a failure", (await p.inputValue("#say")) === "We need more one week." && (await count("messages")) === 0);
-  aiDown = false;
+  ai.down = false;
   await p.click("button:has-text('ارسال')");
   await p.waitForSelector("text=Got it. What changed?");
   await p.waitForSelector("text=بگو: We need one more week.");
@@ -339,10 +289,10 @@ try {
   // A small real picture, made in the browser.
   const png = await p.evaluate(() => { const c = document.createElement("canvas"); c.width = 2000; c.height = 1000; c.getContext("2d").fillRect(0, 0, 900, 900); return c.toDataURL("image/png").split(",")[1]; });
   await p.goto(`${B}/photo`);
-  const n2 = seen.length;
+  const n2 = ai.seen.length;
   await p.setInputFiles("#photo", { name: "x.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await p.waitForSelector("img.photo");
-  ok("photo waits for a click", seen.length === n2);
+  ok("photo waits for a click", ai.seen.length === n2);
   await p.click("text=ارسال عکس");
   await p.waitForSelector("text=یک کتری روی اجاق");
   const cards = await count("cards");
@@ -401,17 +351,15 @@ try {
   await shot(m, "phone-admin");
   ok(`no sideways scroll on a phone ${bad.join(" ")}`, bad.length === 0);
   ok(`no page errors ${errs.join(" | ")}`, errs.length === 0);
-  ok("server log is clean", !/error|warn/i.test(log) || (console.log(log.slice(-1500)), false));
+  ok("server log is clean", !/error|warn/i.test(log()) || (console.log(log().slice(-1500)), false));
 } catch (e) {
   failed++;
   console.log("STOPPED", e.message.split("\n").slice(0, 6).join("\n"));
   const page = br?.contexts().flatMap((c) => c.pages()).at(-1);
   if (page) console.log("at", page.url(), (await page.innerText("body").catch(() => "")).slice(0, 600));
-  console.log(log.slice(-1500));
+  console.log(log().slice(-1500));
 } finally {
   await br?.close();
-  server.kill();
-  mock.close();
-  rmSync(tmp, { recursive: true, force: true });
+  stop();
 }
 process.exit(failed ? 1 : 0);

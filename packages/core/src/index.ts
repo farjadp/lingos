@@ -8,4 +8,5 @@ export * from "./csv";
 export * from "./id";
 export * from "./ai";
 export * from "./sync";
+export * from "./learn";
 export { DEFAULT_CONTENT } from "./default-content";

@@ -12,6 +12,7 @@ Personal English practice for a Persian speaker, built around real work moments.
 - `npm run mobile`: Expo
 - `npm run lint`, `npm run typecheck`, `npm test`
 - `npm run e2e -w apps/web`: browser test. Build first.
+- `npm run bundle -w apps/mobile`, then `npm run e2e -w apps/mobile`: mobile screens in a browser, against the real server. Not a phone test.
 - `npm run admin:password`: set the admin password
 
 ## Rules

@@ -6,14 +6,9 @@ import { Suspense, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, nowIso, uid, type Attempt } from "@/lib/db";
 import { addCard, ensureDeck } from "@/lib/cards";
+import { isTooSoon, SCORES } from "@lingos/core";
 import AiFeedback from "@/components/AiFeedback";
 import En from "@/components/En";
-
-const SCORES: { v: 0 | 1 | 2; t: string }[] = [
-  { v: 0, t: "پاسخ مرتبطی شکل نگرفت" },
-  { v: 1, t: "ناقص بود یا راهنما لازم شد" },
-  { v: 2, t: "مستقل، با دلیل و پیشنهاد روشن" },
-];
 
 function Run() {
   const id = useSearchParams().get("id") ?? "";
@@ -22,16 +17,8 @@ function Run() {
     if (!exercise) return { exercise: null };
     const situation = await db.situations.get(exercise.situationId);
     const errors = await db.errors.toArray();
-    const baseAttempts = await db.attempts
-      .where("situationId")
-      .equals(exercise.situationId)
-      .filter((a) => a.kind === "base")
-      .toArray();
-    const lastBase = baseAttempts.at(-1);
-    const tooSoon =
-      exercise.kind === "transfer" &&
-      !!lastBase &&
-      Date.now() - new Date(lastBase.createdAt).getTime() < 20 * 3600 * 1000;
+    const attempts = await db.attempts.where("situationId").equals(exercise.situationId).toArray();
+    const tooSoon = isTooSoon(exercise, attempts);
     return { exercise, situation, errors, tooSoon };
   }, [id]);
 

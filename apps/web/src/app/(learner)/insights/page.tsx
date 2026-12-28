@@ -2,7 +2,7 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { dateLabel, fa } from "@lingos/core";
+import { dateLabel, fa, progress } from "@lingos/core";
 import En from "@/components/En";
 
 export default function Insights() {
@@ -13,16 +13,11 @@ export default function Insights() {
       db.reviews.toArray(),
       db.cards.count(),
     ]);
-    const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
-    return { attempts, exercises, reviews, cards, weekAgo };
+    return { attempts, exercises, reviews, cards };
   });
   if (!data) return null;
 
-  const tests = data.attempts.filter((a) => a.kind === "transfer" && a.transferScore !== undefined);
-  const independent = tests.filter((a) => a.transferScore === 2 && !a.usedHint).length;
-  const week = data.reviews.filter((r) => r.reviewedAt >= data.weekAgo);
-  const remembered = week.filter((r) => r.rating > 1 && r.before.state === 2).length;
-  const matured = week.filter((r) => r.before.state === 2).length;
+  const n = progress(data.attempts, data.reviews);
   const q = (id: string) => data.exercises.find((e) => e.id === id)?.question ?? "تمرین حذف‌شده";
 
   return (
@@ -34,15 +29,15 @@ export default function Insights() {
 
       <div className="stats">
         <div className="stat">
-          <b>{tests.length ? `${fa(independent)} از ${fa(tests.length)}` : "بدون داده"}</b>
+          <b>{n.tests ? `${fa(n.independent)} از ${fa(n.tests)}` : "بدون داده"}</b>
           <span>پاسخ مستقل کامل در آزمون‌های موقعیت تازه (نوشتاری)</span>
         </div>
         <div className="stat">
-          <b>{fa(week.length)}</b>
+          <b>{fa(n.week)}</b>
           <span>مرور در ۷ روز گذشته</span>
         </div>
         <div className="stat">
-          <b>{matured ? `${fa(remembered)} از ${fa(matured)}` : "بدون داده"}</b>
+          <b>{n.old ? `${fa(n.remembered)} از ${fa(n.old)}` : "بدون داده"}</b>
           <span>یادآوری کارت‌های قدیمی در ۷ روز گذشته</span>
         </div>
       </div>

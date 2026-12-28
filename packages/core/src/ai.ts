@@ -91,6 +91,9 @@ export async function callAi<T extends AiTask>(
   opts: { base?: string; accessKey?: string } = {},
 ): Promise<AiReply<T>> {
   let res: Response;
+  // Longer than the server's own limit. AbortSignal.timeout is missing on some phones.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 75_000);
   try {
     res = await fetch(`${opts.base ?? ""}/api/ai/${task}`, {
       method: "POST",
@@ -99,9 +102,12 @@ export async function callAi<T extends AiTask>(
         ...(opts.accessKey ? { authorization: `Bearer ${opts.accessKey}` } : {}),
       },
       body: JSON.stringify(body),
+      signal: stop.signal,
     });
   } catch {
     throw new Error("به سرور وصل نشدم. متن تو همین‌جا مانده است.");
+  } finally {
+    clearTimeout(timer);
   }
   const json = (await res.json().catch(() => null)) as { error?: string } | null;
   if (!res.ok || !json) throw new Error(json?.error ?? "سرویس جواب نداد. دوباره امتحان کن.");

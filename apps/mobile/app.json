@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "LingOS",
+    "slug": "lingos",
+    "scheme": "lingos",
+    "version": "0.3.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6F5F2",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "app.lingos.mobile" },
+    "android": {
+      "package": "app.lingos.mobile",
+      "allowBackup": false,
+      "adaptiveIcon": { "backgroundColor": "#FC2A00", "foregroundImage": "./assets/icon-foreground.png" },
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "web": { "output": "single", "bundler": "metro", "favicon": "./assets/icon.png" },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-font",
+      "expo-sharing",
+      "expo-document-picker",
+      ["expo-localization", { "supportsRTL": true, "forcesRTL": true }],
+      ["expo-splash-screen", { "backgroundColor": "#F6F5F2", "image": "./assets/symbol.png", "imageWidth": 160 }],
+      ["expo-image-picker", {
+        "cameraPermission": "برای یاد گرفتن اسم چیزها از دوربین عکس می‌گیری. عکس ذخیره نمی‌شود.",
+        "photosPermission": "برای انتخاب یک عکس و یاد گرفتن کلمه‌هایش.",
+        "microphonePermission": false
+      }]
+    ]
+  }
+}

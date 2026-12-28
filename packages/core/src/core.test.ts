@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bumpQuestionVersions, cardsFromCsv, uid, CONTENT_KINDS, CONTENT_SCHEMAS, DEFAULT_CONTENT, fa, makeDump, newFsrsState,
   parseBackup, parseBundle, planSync, previewIntervals, reviewCard, searchWords, streak, type Card,
+  isTooSoon, progress, serverAddress, todaySummary, type Attempt, type Exercise,
 } from "./index";
 
 const card = (): Card => {
@@ -124,4 +125,42 @@ it("makes valid ids without crypto.randomUUID", () => {
   const a = uid();
   Object.defineProperty(globalThis, "crypto", { value: real, configurable: true });
   expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+describe("shared learning rules", () => {
+  const ex = (id: string, kind: "base" | "transfer", createdAt = "2026-01-01T00:00:00.000Z") =>
+    ({ id, situationId: "s", kind, question: "q", goal: "g", version: 1, createdAt }) as Exercise;
+  const at = (exerciseId: string, kind: "base" | "transfer", createdAt: string, extra: Partial<Attempt> = {}) =>
+    ({ id: exerciseId + createdAt, exerciseId, situationId: "s", kind, questionVersion: 1, firstAnswer: "a",
+      usedHint: false, usedSample: false, startedAt: createdAt, createdAt, ...extra }) as Attempt;
+  const now = new Date("2026-01-10T12:00:00.000Z");
+
+  it("offers a transfer test only after the base answer", () => {
+    const exercises = [ex("b", "base"), ex("t", "transfer")];
+    expect(todaySummary({ cards: [], exercises, attempts: [], reviews: [] }, now).next?.id).toBe("b");
+    const attempts = [at("b", "base", "2026-01-09T12:00:00.000Z")];
+    const s = todaySummary({ cards: [], exercises, attempts, reviews: [] }, now);
+    expect(s.next?.id).toBe("t");
+    expect(s.returning).toBe(true);
+  });
+  it("warns when a transfer test is too soon", () => {
+    const early = [at("b", "base", "2026-01-10T02:00:00.000Z"), at("b", "base", "2026-01-01T02:00:00.000Z")];
+    expect(isTooSoon(ex("t", "transfer"), early, now)).toBe(true);
+    expect(isTooSoon(ex("t", "transfer"), early.slice(1), now)).toBe(false);
+    expect(isTooSoon(ex("b", "base"), early, now)).toBe(false);
+  });
+  it("does not count a helped answer as independent", () => {
+    const a = [
+      at("t", "transfer", "2026-01-09T12:00:00.000Z", { transferScore: 2 }),
+      at("t", "transfer", "2026-01-10T12:00:00.000Z", { transferScore: 2, usedHint: true }),
+    ];
+    expect(progress(a, [], now)).toMatchObject({ tests: 2, independent: 1 });
+  });
+  it("cleans server addresses and refuses open http on the internet", () => {
+    expect(serverAddress(" 192.168.1.10:3000/ ")).toBe("http://192.168.1.10:3000");
+    expect(serverAddress("lingos.example.com")).toBe("https://lingos.example.com");
+    expect(serverAddress("http://localhost:3000")).toBe("http://localhost:3000");
+    for (const bad of ["", "http://example.com", "example", "https://a.com/path", "ftp://a.com", "a b.com", "192.168.1.1:99999"])
+      expect(serverAddress(bad)).toBeNull();
+  });
 });

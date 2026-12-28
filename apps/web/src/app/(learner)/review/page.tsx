@@ -112,13 +112,14 @@ function Review() {
       {fail && <p className="notice" role="alert">{fail}</p>}
 
       {!shown ? (
-        <button className="btn" style={{ width: "100%" }} onClick={() => setShown(true)} autoFocus>
+        <button className="btn" style={{ width: "100%" }} onClick={(e) => e.detail < 2 && setShown(true)} autoFocus>
           پاسخ را نشان بده
         </button>
       ) : (
         <div className="grades">
           {options.map((o) => (
-            <button key={o.rating} className="grade" onClick={() => rate(o.rating)}>
+            // The second click of a double click must not press the button that takes its place.
+            <button key={o.rating} className="grade" onClick={(e) => e.detail < 2 && rate(o.rating)}>
               <b>{o.fa}</b>
               <span>{untilLabel(o.due)} دیگر</span>
             </button>

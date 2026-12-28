@@ -33,3 +33,6 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -w apps/web
+      - name: Bundle the mobile app for Android, iOS and the browser check
+        run: npm run bundle -w apps/mobile
+      - run: npm run e2e -w apps/mobile

@@ -3,41 +3,15 @@
 import Link from "next/link";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { dayKey, fa, streak } from "@lingos/core";
+import { fa, todaySummary } from "@lingos/core";
 import En from "@/components/En";
 
 export default function Today() {
   const data = useLiveQuery(async () => {
-    const now = new Date();
-    const cards = await db.cards.toArray();
-    const due = cards.filter((c) => new Date(c.due) <= now);
-    const [exercises, attempts, reviews] = await Promise.all([
-      db.exercises.toArray(),
-      db.attempts.toArray(),
-      db.reviews.toArray(),
+    const [cards, exercises, attempts, reviews] = await Promise.all([
+      db.cards.toArray(), db.exercises.toArray(), db.attempts.toArray(), db.reviews.toArray(),
     ]);
-    exercises.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    const done = new Set(attempts.map((a) => a.exerciseId));
-    const baseDone = new Set(
-      attempts.filter((a) => a.kind === "base").map((a) => a.situationId),
-    );
-    // A transfer test opens only after its base exercise was answered.
-    const next =
-      exercises.find(
-        (e) =>
-          e.kind === "transfer" && !done.has(e.id) && baseDone.has(e.situationId),
-      ) ?? exercises.find((e) => e.kind === "base" && !done.has(e.id));
-
-    const times = [...attempts.map((a) => a.createdAt), ...reviews.map((r) => r.reviewedAt)];
-    const today = dayKey(now);
-    return {
-      due: due.length,
-      fresh: due.filter((c) => c.fsrs.state === 0).length,
-      learning: due.filter((c) => c.fsrs.state === 1 || c.fsrs.state === 3).length,
-      next,
-      streak: streak(times, now),
-      returning: times.length > 0 && !times.some((t) => dayKey(new Date(t)) === today),
-    };
+    return todaySummary({ cards, exercises, attempts, reviews });
   }, []);
 
   if (!data) return null;

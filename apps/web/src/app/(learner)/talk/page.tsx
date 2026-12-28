@@ -1,6 +1,6 @@
 "use client";
 
-import { ACCENT_FA, CORRECTION_FA, dateLabel, FORMALITY_FA, partnerSchema, type PartnerContent, type Published } from "@lingos/core";
+import { ACCENT_FA, BLANK_PARTNER, completePartner, CORRECTION_FA, dateLabel, FORMALITY_FA, partnerSchema, type PartnerContent, type Published } from "@lingos/core";
 import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import { useState } from "react";
@@ -27,11 +27,6 @@ function PartnerCard({ p, onEdit }: { p: Published<"partner">; onEdit?: () => vo
   );
 }
 
-const BLANK: PartnerContent = {
-  name: "", role: "", accent: "US", formality: "neutral", slang: false, correction: "on_request",
-  about: "هم‌صحبت خودت", interests: "", opener: "", instructions: "",
-};
-
 function CustomForm({ initial, onDone }: { initial: PartnerContent; onDone: () => void }) {
   const [p, setP] = useState(initial);
   const [error, setError] = useState("");
@@ -46,11 +41,7 @@ function CustomForm({ initial, onDone }: { initial: PartnerContent; onDone: () =
   return (
     <form className="card" onSubmit={async (e) => {
       e.preventDefault();
-      const r = partnerSchema.safeParse({
-        ...p,
-        opener: p.opener.trim() || "Hi! What would you like to talk about today?",
-        instructions: p.instructions.trim() || "Be a friendly partner. Keep turns short and ask one question at a time.",
-      });
+      const r = partnerSchema.safeParse(completePartner(p));
       if (!r.success) return setError("نام و نقش را بنویس.");
       await saveCustomPartner(r.data);
       onDone();
@@ -112,7 +103,7 @@ export default function Talk() {
           </section>
         )}
       </div>
-      {edit && <div className="section-sm"><CustomForm initial={custom ?? BLANK} onDone={() => setEdit(false)} /></div>}
+      {edit && <div className="section-sm"><CustomForm initial={custom ?? BLANK_PARTNER} onDone={() => setEdit(false)} /></div>}
     </>
   );
 }

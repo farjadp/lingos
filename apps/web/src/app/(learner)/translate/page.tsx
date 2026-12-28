@@ -1,6 +1,6 @@
 "use client";
 
-import { findIntent, type AiReply, type IntentContent } from "@lingos/core";
+import { AUDIENCES, findIntent, type AiReply, type IntentContent } from "@lingos/core";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import En from "@/components/En";
@@ -10,7 +10,6 @@ import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { useContent } from "@/lib/content";
 
-const AUDIENCES = ["مشتری", "هم‌تیمی", "مدیر", "دوست صمیمی", "همسر", "مادر", "گارسون رستوران"];
 type Variant = Pick<IntentContent["variants"][number], "audience" | "en" | "fa" | "why"> & { tone?: string; note?: string };
 
 function VariantRow({ v }: { v: Variant }) {

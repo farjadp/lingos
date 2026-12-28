@@ -1,0 +1,218 @@
+import {
+  DEFAULT_CONTENT, makeDump, newFsrsState, nowIso, planSync, reviewCard, TABLES, uid,
+  type Attempt, type Card, type ContentBundle, type Dump, type Grade,
+} from "@lingos/core";
+import type { Store, Tx } from "./store";
+
+/** Every change the learner can make. No screens and no phone APIs here, so it can be tested in Node. */
+
+const hiddenIds = (tx: Pick<Tx, "get">) => (tx.get("meta", "hidden")?.value as string[] | undefined) ?? [];
+/** Remember what the learner deleted, so the next sync does not bring it back. */
+const hide = (tx: Tx, ...ids: string[]) =>
+  tx.put("meta", { key: "hidden", value: [...new Set([...hiddenIds(tx), ...ids])] });
+
+export const applyContent = (s: Store, content: ContentBundle) =>
+  s.mutate((tx) => {
+    const plan = planSync(content, {
+      situations: tx.all("situations"),
+      exercises: tx.all("exercises"),
+      decks: tx.all("decks"),
+      cards: tx.all("cards"),
+      hidden: hiddenIds(tx),
+      answered: [...new Set(tx.all("attempts").map((a) => a.situationId))],
+    });
+    tx.put("situations", ...plan.situations);
+    tx.put("exercises", ...plan.exercises);
+    tx.put("decks", ...plan.decks);
+    tx.put("cards", ...plan.cards);
+    tx.del("situations", ...plan.removeSituations);
+    tx.del("exercises", ...plan.removeExercises);
+    tx.del("cards", ...plan.removeCards);
+    tx.del("decks", ...plan.removeDecks);
+    tx.put("cache", { key: "content", value: content });
+  });
+
+export async function showHiddenAgain(s: Store) {
+  await s.mutate((tx) => tx.del("meta", "hidden"));
+  await applyContent(s, s.get("cache", "content")?.value ?? DEFAULT_CONTENT);
+}
+
+/** `due` is the date the learner saw. A second tap finds a new date and is ignored. */
+export const recordReview = (s: Store, cardId: string, rating: Grade, due: string) =>
+  s.mutate((tx) => {
+    const card = tx.get("cards", cardId);
+    if (!card || card.due !== due) return false;
+    const r = reviewCard(card, rating, uid());
+    tx.put("cards", r.card);
+    tx.put("reviews", r.event);
+    return true;
+  });
+
+type NewCard = Pick<Card, "front" | "back" | "source"> & Partial<Pick<Card, "example" | "fa" | "sourceId">>;
+
+function putCard(tx: Tx, deckId: string, c: NewCard): boolean {
+  const front = c.front.trim();
+  const back = c.back.trim();
+  if (tx.all("cards").some((x) => x.deckId === deckId && x.front === front && x.back === back)) return false;
+  const f = newFsrsState();
+  tx.put("cards", {
+    ...c, id: uid(), deckId, front, back, example: c.example?.trim() || undefined, fa: c.fa?.trim() || undefined,
+    createdAt: nowIso(), due: f.due, fsrs: f,
+  });
+  return true;
+}
+function deckNamed(tx: Tx, name: string): string {
+  const clean = name.trim();
+  const found = tx.all("decks").find((d) => d.name === clean);
+  if (found) return found.id;
+  const id = uid();
+  tx.put("decks", { id, name: clean, createdAt: nowIso() });
+  return id;
+}
+
+export const ensureDeck = (s: Store, name: string) => s.mutate((tx) => deckNamed(tx, name));
+export const addCard = (s: Store, deckId: string, c: NewCard) => s.mutate((tx) => putCard(tx, deckId, c));
+export const saveToDeck = async (s: Store, deck: string, ...cards: NewCard[]) => {
+  const added = await s.mutate((tx) => {
+    const id = deckNamed(tx, deck);
+    return cards.filter((c) => putCard(tx, id, c)).length;
+  });
+  return added ? `به دستهٔ «${deck}» اضافه شد.` : "این کارت قبلاً در مرور بود.";
+};
+
+export const removeCard = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    hide(tx, id);
+    tx.del("reviews", ...tx.all("reviews").filter((r) => r.cardId === id).map((r) => r.id));
+    tx.del("cards", id);
+  });
+export const removeDeck = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    hide(tx, id);
+    const cards = new Set(tx.all("cards").filter((c) => c.deckId === id).map((c) => c.id));
+    tx.del("reviews", ...tx.all("reviews").filter((r) => cards.has(r.cardId)).map((r) => r.id));
+    tx.del("cards", ...cards);
+    tx.del("decks", id);
+  });
+
+export const capture = (s: Store, f: {
+  text: string; context: string; goal: string; question: string; sample: string; transfer: string;
+}) =>
+  s.mutate((tx) => {
+    const situationId = uid();
+    const id = uid();
+    const createdAt = nowIso();
+    const goal = f.goal.trim();
+    tx.put("situations", { id: situationId, text: f.text.trim(), context: f.context, goal, sourceType: "manual", createdAt });
+    tx.put("exercises", {
+      id, situationId, kind: "base", question: f.question.trim(), goal, sample: f.sample.trim() || undefined, version: 1, createdAt,
+    });
+    if (f.transfer.trim())
+      tx.put("exercises", { id: uid(), situationId, kind: "transfer", question: f.transfer.trim(), goal, version: 1, createdAt });
+    return id;
+  });
+
+export const removeSituation = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    hide(tx, id);
+    for (const t of ["attempts", "exercises"] as const)
+      tx.del(t, ...tx.all(t).filter((x) => x.situationId === id).map((x) => x.id));
+    tx.del("situations", id);
+  });
+
+/** The first answer is written once. Later steps can add fields but never change it. */
+export const saveFirstAnswer = (s: Store, a: Attempt) => s.mutate((tx) => {
+  if (!tx.get("attempts", a.id)) tx.put("attempts", a);
+});
+export const updateAttempt = (s: Store, id: string, patch: Omit<Partial<Attempt>, "id" | "firstAnswer">) =>
+  s.mutate((tx) => {
+    const a = tx.get("attempts", id);
+    if (a) tx.put("attempts", { ...a, ...patch, id, firstAnswer: a.firstAnswer });
+  });
+
+const addError = (tx: Tx, e: { title: string; reason: string; original: string; corrected: string; attemptId?: string }) => {
+  const title = e.title.trim();
+  let p = tx.all("errors").find((x) => x.title === title);
+  if (!p) {
+    p = { id: uid(), title, reason: e.reason.trim(), createdAt: nowIso() };
+    tx.put("errors", p);
+  }
+  tx.put("occurrences", {
+    id: uid(), errorId: p.id, original: e.original.trim(), corrected: e.corrected.trim(), attemptId: e.attemptId, createdAt: nowIso(),
+  });
+};
+export const logError = (s: Store, e: Parameters<typeof addError>[1]) => s.mutate((tx) => addError(tx, e));
+export const removeError = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    tx.del("occurrences", ...tx.all("occurrences").filter((o) => o.errorId === id).map((o) => o.id));
+    tx.del("errors", id);
+  });
+
+/** Last step of an exercise. One save, so a second tap or a failure cannot leave half of it. */
+export const finishAttempt = (s: Store, id: string, f: {
+  focus: string; rewrite: string; score: 0 | 1 | 2 | null; reason: string; phrase: string; errTitle: string; errWhy: string;
+}) =>
+  s.mutate((tx) => {
+    const a = tx.get("attempts", id);
+    if (!a) throw new Error("attempt is gone");
+    const ex = tx.get("exercises", a.exerciseId);
+    const rewrite = f.rewrite.trim();
+    const changed = rewrite !== "" && rewrite !== a.firstAnswer;
+    tx.put("attempts", {
+      ...a, focusPoint: f.focus.trim() || undefined, rewrite: changed ? rewrite : undefined,
+      transferScore: a.kind === "transfer" ? (f.score ?? undefined) : undefined,
+      scoreReason: a.kind === "transfer" ? f.reason.trim() || undefined : undefined,
+    });
+    const notes: string[] = [];
+    if (f.phrase.trim()) {
+      const deck = deckNamed(tx, tx.get("situations", a.situationId)?.context ?? "تمرین‌ها");
+      const added = putCard(tx, deck, {
+        front: ex?.goal ?? a.questionText ?? "", back: f.phrase, example: a.questionText, source: "practice", sourceId: id,
+      });
+      notes.push(added ? "عبارت به مرور اضافه شد." : "این عبارت قبلاً در مرور بود.");
+    }
+    if (f.errTitle.trim() && changed) {
+      addError(tx, { title: f.errTitle, reason: f.errWhy, original: a.firstAnswer, corrected: rewrite, attemptId: id });
+      notes.push("خطا در دفتر خطاها ثبت شد.");
+    }
+    return notes.join(" ");
+  });
+
+export const saveTurn = (s: Store, t: {
+  chatId: string; partner: { id: string; name: string; opener: string }; message: string; correction?: string; reply: string;
+}) =>
+  s.mutate((tx) => {
+    const base = Date.now();
+    const at = (n: number) => new Date(base + n).toISOString();
+    const old = tx.get("chats", t.chatId);
+    tx.put("chats", {
+      id: t.chatId, partnerId: t.partner.id, partnerName: t.partner.name, createdAt: old?.createdAt ?? at(0),
+      updatedAt: at(2), coachNote: old?.coachNote,
+    });
+    if (!old) tx.put("messages", { id: uid(), chatId: t.chatId, role: "partner", text: t.partner.opener, createdAt: at(0) });
+    tx.put("messages",
+      { id: uid(), chatId: t.chatId, role: "user", text: t.message, correction: t.correction, createdAt: at(1) },
+      { id: uid(), chatId: t.chatId, role: "partner", text: t.reply, createdAt: at(2) });
+  });
+export const removeChat = (s: Store, id: string) =>
+  s.mutate((tx) => {
+    tx.del("messages", ...tx.all("messages").filter((m) => m.chatId === id).map((m) => m.id));
+    tx.del("chats", id);
+  });
+
+export const exportAll = (s: Store): Dump =>
+  makeDump(Object.fromEntries(TABLES.map((t) => [t, s.all(t)])) as unknown as Dump["data"]);
+export const restoreAll = (s: Store, d: Dump) =>
+  s.mutate((tx) => {
+    for (const t of TABLES) {
+      tx.clear(t);
+      tx.put(t, ...((d.data[t] ?? []) as never[]));
+    }
+  });
+/** Ready-made content stays away too, until the learner asks for it. */
+export const wipeAll = (s: Store) =>
+  s.mutate((tx) => {
+    const c = tx.get("cache", "content")?.value;
+    for (const t of TABLES) tx.clear(t);
+    if (c) hide(tx, ...[...c.situation, ...c.deck].map((x) => x.id));
+  });
