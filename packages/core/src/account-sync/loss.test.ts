@@ -10,6 +10,8 @@ import { Account, copy, Device, settle } from "./testing";
 function pair(prepare: (d: Device) => void = () => {}) {
   const account = new Account();
   const [a, b] = [new Device("a"), new Device("b")];
+  // Both apps always have some row. A database without any is a new one.
+  for (const d of [a, b]) d.setMeta("noReadyContent", false);
   prepare(a);
   settle(account, a, b);
   return { account, a, b };
@@ -244,6 +246,7 @@ describe("records from outside", () => {
     put("messages", "role", "admin");
     put("attempts", "transferScore", 9);
     put("settings", "value", -1e300);
+    put("cards", "media", NaN);
     put("words", "word", { headword: "", fa: ["x"], example: "" });
     put("words", "word", { headword: "x", fa: [], example: "" });
     const fsrs = some("reviews").cells.before.v as object;
@@ -361,6 +364,7 @@ describe("a device that lost data", () => {
       d.word("w");
       d.mistake("t", "o");
       d.known("k", true);
+      d.say("stays");
     });
     a.removeDeck(a.list<{ id: string }>("decks")[0].id);
     a.removeSituation(a.list<{ id: string }>("situations")[0].id);
@@ -370,7 +374,8 @@ describe("a device that lost data", () => {
     a.known("k", false);
     expect(a.sync(account).confirm).toBeNull();
     b.sync(account);
-    for (const x of ["cards", "reviews", "attempts", "chats", "errors"] as const) expect(b.list(x)).toEqual([]);
+    for (const x of ["cards", "reviews", "attempts", "errors"] as const) expect(b.list(x)).toEqual([]);
+    expect(b.list("chats")).toHaveLength(1);
   });
 
   it.each(["chats", "errors", "occurrences"] as const)("asks when two or more were there and %s is empty", (t) => {
@@ -469,8 +474,7 @@ describe("who had seen what", () => {
     expect(a.meta("focus")).toBeUndefined();
   });
 
-  // The same steps with the old id lose the text without a word. That is why a device joins with a new one.
-  it.each([["b2", true], ["b", false]])("needs a new id when a device joins again (%s)", (name, told) => {
+  it("stops when a device joins again with its old id, and reports the text with a new one", () => {
     let id = "";
     const { account, a, b } = pair((d) => void (id = d.card("d", "f")));
     a.now += 50 * 86400000;
@@ -482,10 +486,14 @@ describe("who had seen what", () => {
     a.sync(account);
     b.state = null;
     b.seen = 0;
-    b.name = name;
     b.step();
     b.edit(id, { front: "B TEXT" });
-    expect(dropped(b.sync(account)).includes("B TEXT")).toBe(told);
+    // Under the old id the others would take this for something they have seen.
+    const [rows, state] = [copy(b.rows), copy(b.state)];
+    expect(b.sync(account)).toMatchObject({ idInUse: true, changes: { put: {}, del: {} }, state });
+    expect(b.rows).toEqual(rows);
+    b.rename("b2");
+    expect(dropped(b.sync(account))).toContain("B TEXT");
   });
 
   it("does not say that a joined mistake was seen when it was never shown", () => {

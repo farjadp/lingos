@@ -10,6 +10,8 @@ const DAY = 86400000;
 function pair(prepare: (d: Device) => void = () => {}) {
   const account = new Account();
   const [a, b] = [new Device("a"), new Device("b")];
+  // Both apps always have some row. A database without any is a new one.
+  for (const d of [a, b]) d.setMeta("noReadyContent", false);
   prepare(a);
   settle(account, a, b);
   return { account, a, b };

@@ -3,7 +3,8 @@ import { myWord } from "../mywords";
 import { newFsrsState, reviewCard, type Grade } from "../scheduler";
 import { planSync } from "../sync";
 import type { Attempt, Card, Deck, ErrorOccurrence, ErrorPattern, Exercise, Meta, ReviewEvent, Situation } from "../types";
-import { acknowledge, parseRecord, pendingRecords, recordKey, syncDevice, toSet, type DeviceRows, type MissingAnswer, type SyncRecord, type SyncResult, type SyncState } from "./index";
+import { acknowledge, parseRecord, pendingRecords, recordKey, renameDevice, syncDevice, toSet, type DeviceRows, type MissingAnswer, type SyncRecord, type SyncResult, type SyncState } from "./index";
+import { NO_READY } from "./record";
 
 /** Simulated devices for the tests. They save rows the way the web and phone apps do. */
 
@@ -64,6 +65,17 @@ export class Device {
 
   list = <T>(t: keyof DeviceRows) => (this.rows[t] ??= []) as unknown as T[];
   drop = (t: keyof DeviceRows, gone: (r: never) => boolean) => void (this.rows[t] = this.list<never>(t).filter((r) => !gone(r)));
+  /** What the client does when its id is in use elsewhere. */
+  rename(to: string) {
+    if (this.state) this.state = renameDevice(this.state, this.name, to);
+    this.name = to;
+  }
+  /** "Delete everything" as both apps do it. Only the phone app sets the last mark. */
+  wipe(phone = true) {
+    this.rows = {};
+    this.setMeta("hidden", [...DEFAULT_CONTENT.situation, ...DEFAULT_CONTENT.deck].map((x) => x.id));
+    if (phone) this.setMeta(NO_READY, true);
+  }
   iso = () => new Date(this.now).toISOString();
   meta = (key: string) => this.list<Meta>("meta").find((m) => m.key === key)?.value;
   setMeta(key: string, value: unknown) {
@@ -185,7 +197,7 @@ export class Device {
   step(remote: SyncRecord[] = [], add?: Map<string, SyncRecord>, missing = this.meant) {
     const r = syncDevice({ state: this.state, rows: copy(this.rows), remote, add, missing, clock: { device: this.name, now: new Date(this.now) } });
     this.last = r;
-    if (r.confirm) return r;
+    if (r.confirm || r.idInUse) return r;
     for (const [t, ids] of Object.entries(r.changes.del)) this.drop(t as "decks", (x: Record<string, string>) => ids.includes(x[t === "meta" ? "key" : "id"]));
     for (const [t, put] of Object.entries(r.changes.put)) {
       const key = t === "meta" ? "key" : "id";
@@ -200,7 +212,7 @@ export class Device {
   sync(account: Account, o: { lost?: Rand; add?: Map<string, SyncRecord> } = {}) {
     const news = [...account.items.values()].filter((x) => x.rev > this.seen).map((x) => parseRecord(JSON.parse(x.json)));
     const result = this.step(news, o.add);
-    if (result.confirm) return result;
+    if (result.confirm || result.idInUse) return result;
     this.seen = account.rev;
     const seen = this.seen;
     const sent = pendingRecords(this.state!).filter(() => !o.lost || o.lost() > 0.3).filter((r) => account.push(copy(r), seen));
@@ -210,8 +222,8 @@ export class Device {
   /** The same with a log: save, fetch and join, then send everything that waits in one package. `race` runs between the last two. */
   syncLog(log: Log, o: { lost?: Rand; race?: () => void } = {}) {
     const results = [this.step()];
-    if (!results[0].confirm) results.push(this.step(log.since(this.seen)));
-    if (results.some((r) => r.confirm)) return results;
+    if (!results[0].confirm && !results[0].idInUse) results.push(this.step(log.since(this.seen)));
+    if (results.some((r) => r.confirm || r.idInUse)) return results;
     this.seen = log.seq;
     o.race?.();
     const sent = pendingRecords(this.state!);

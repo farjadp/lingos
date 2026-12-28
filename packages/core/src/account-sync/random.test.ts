@@ -213,7 +213,7 @@ it("merges in any order and any grouping, and a second time changes nothing", ()
  * Every text the learner writes has its own number. At the end each one is still somewhere, or was
  * taken away by the learner on a device that showed it, or was reported as lost.
  */
-function lostTexts(seed: number, o: { log?: boolean; offline?: boolean; clocks?: boolean; partial?: boolean; double?: boolean; rejoin?: boolean }) {
+function lostTexts(seed: number, o: { log?: boolean; offline?: boolean; clocks?: boolean; partial?: boolean; double?: boolean; rejoin?: boolean; broken?: boolean }) {
   const rand = randomFrom(seed);
   const [account, log] = [new Account(), new Log()];
   const devices = ["a", "b", "c"].map((n) => new Device(n));
@@ -314,6 +314,15 @@ function lostTexts(seed: number, o: { log?: boolean; offline?: boolean; clocks?:
 
     if (o.offline && rand() > 0.6) hear(d.step());
     if (rand() > 0.75) sync(d);
+    if (o.broken && rand() > 0.94) {
+      // Everything was saved before. Then the data is lost, or deleted on this device only.
+      hear(d.step());
+      pick(rand, [() => void (d.rows = {}), () => d.wipe(rand() > 0.5), ...(["cards", "reviews", "situations", "attempts"] as const).map((t) => () => void (d.rows[t] = []))])();
+      if (rand() > 0.5) d.card("d", w("new card"));
+      d.meant = "restore";
+      hear(o.log ? d.step() : d.sync(account));
+      d.meant = "delete";
+    }
     if (o.rejoin && rand() > 0.95) {
       // Signed out. The rows stay, and what was not sent yet is written again.
       d.state = null;
@@ -344,6 +353,8 @@ it.each([
   ["with a log of packages", { log: true, offline: true, clocks: true }],
   ["with a log, lost packages and records read twice", { log: true, offline: true, partial: true, double: true, clocks: true }],
   ["with devices that sign out and in", { offline: true, rejoin: true, partial: true }],
+  ["with lost data and restores", { offline: true, partial: true, broken: true }],
+  ["with everything at once", { log: true, offline: true, partial: true, double: true, clocks: true, rejoin: true, broken: true }],
 ] as const)("tells about every text that is lost, %s", (name, o) => {
   let [wrote, told, asked] = [0, 0, 0];
   const lost: string[] = [];
