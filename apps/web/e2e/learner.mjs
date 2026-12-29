@@ -417,7 +417,10 @@ try {
       await cx.waitForTimeout(500);
     }
     let e = await rows(cx);
-    if (from === "app") ok("after deleting everything, new items of the app stay away", e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
+    if (from === "app") {
+      ok("after deleting everything, new items of the app stay away", e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
+      ok("and they do not count as deleted by the learner", e.meta.find((x) => x.key === "hidden").value.join() === less.situation.map((x) => x.id).join());
+    }
     else ok("after deleting everything, a server still brings what is new, and nothing that was deleted",
       e.situations.map((x) => x.id).join() === whole.situation[0].id && e.decks.length === whole.deck.length);
     await cx.click("text=آوردن دوباره");
