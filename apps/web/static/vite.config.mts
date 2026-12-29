@@ -22,6 +22,7 @@ const POLICY = [
   "base-uri 'none'", "form-action 'none'",
 ].join("; ");
 
+/** No long cache rule for /assets/: hosts put it on a "not found" too, and the browser would remember that. sw.js keeps the files. */
 const HEADERS = `/*
   Content-Security-Policy: ${POLICY}; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
@@ -31,8 +32,6 @@ const HEADERS = `/*
 /api/content
   Content-Type: application/json; charset=utf-8
   Access-Control-Allow-Origin: *
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
 `;
 
 const MANIFEST = {
