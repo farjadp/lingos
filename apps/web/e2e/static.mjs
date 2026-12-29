@@ -122,7 +122,7 @@ try {
   const files = readdirSync(OUT, { recursive: true }).map(String).filter((f) => f.endsWith(".html") && !/^(index|404)\.html$/.test(f));
   const SCREENS = ["/", ...files.map((f) => `/${f.slice(0, -5)}`)].map((s) =>
     s === "/practice/run" ? `${s}?id=${rows.exercises[0].id}` : s === "/decks/card" ? `${s}?deck=d1` : s === "/talk/run" ? `${s}?partner=${content.partner[0].id}` : s);
-  ok("there is a page for every learner screen", SCREENS.length === 19, `${SCREENS.length}`);
+  ok("there is a page for every learner screen", SCREENS.length === 20, `${SCREENS.length}`);
   for (const s of SCREENS) {
     await go(s);
     // A review shows only the card, with no title.

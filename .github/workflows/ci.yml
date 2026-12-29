@@ -59,6 +59,7 @@ jobs:
       - name: Build the learner app as plain files
         run: npm run build
       - run: npm run e2e:static -w apps/web
+      - run: npm run e2e:sync -w apps/web
 
   # Not part of `npm test`: these tests run Cloudflare's own runtime and need a newer Node.js than the rest.
   sync-server:

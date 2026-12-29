@@ -9,6 +9,15 @@ The same learner screens as the server version, without Next.js, a database or t
 - For an unknown address the host should send `404.html` with status 404 (on Cloudflare: `"not_found_handling": "404-page"`).
 - The host must read `_headers` before sync is used on it. The rule that no other site may show the app in a frame exists only there. Check the real host with `node apps/web/e2e/static.mjs --base=https://the-address`.
 
+## Sync
+
+`/settings/sync` connects the learner's own devices through the server in `apps/server`. Only this build has it: `sync-here.ts` switches it on, and the app with its own server and admin shows a note in its place.
+
+- The content policy lets the app talk only to the address it was opened from. So the server and these files share one address, and the screen never asks for another.
+- Nothing is sent before the learner connects. Then it syncs when the app opens, about 30 seconds after the last change, when the window comes back, when the connection returns, and by button.
+- The key and the token are in an IndexedDB database of their own (`lingos-sync`), never in a backup.
+- `npm run e2e:sync -w apps/web` tests two browser profiles with the real server on this computer. Build first.
+
 ## Content
 
 Export the content in the admin panel, then run `node apps/web/static/content.mjs <exported file>`. It writes the published items to `static/content.json`, and the build puts them at `/api/content`, where the phone app reads them too. A file with a wrong shape stops the build and an earlier build stays. Without that file, the build uses the starter content of `packages/core`. Git ignores the file, because this repository is public.
@@ -17,7 +26,7 @@ Before you move from the server to the static app, build it with your own `conte
 
 ## What is different here
 
-`nav.tsx`, `ai.ts`, `OwnKey.tsx` and `AboutLinks.tsx` take the place of files with the same job in `src`. Keep their exports equal. AI requests go from the browser straight to the service of the learner's own key, after a question that names the service.
+`nav.tsx`, `ai.ts`, `sync-here.ts`, `OwnKey.tsx` and `AboutLinks.tsx` take the place of files with the same job in `src`. Keep their exports equal. AI requests go from the browser straight to the service of the learner's own key, after a question that names the service.
 
 An ordinary new version never reloads an open page (an urgent one does, see Emergency). It starts when the app is opened again, or when the learner presses the button. Learner data stays in IndexedDB and is not part of a version.
 

@@ -13,7 +13,8 @@
     "e2e": "node e2e/run.mjs",
     "pages": "node scripts/pages.mjs",
     "build:static": "vite build -c static/vite.config.mts",
-    "e2e:static": "node e2e/static.mjs"
+    "e2e:static": "node e2e/static.mjs",
+    "e2e:sync": "node e2e/sync.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",

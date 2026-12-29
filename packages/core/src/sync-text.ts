@@ -114,7 +114,7 @@ export const SYNC_TEXT = {
     never: "هنوز همگام نشده است.",
     allSent: "همه‌چیز همگام است.",
     seen: "دیدم",
-    restarting: "شروع دوبارهٔ سرور هنوز تمام نشده است. همگام‌سازی بعدی آن را تمام می‌کند.",
+    restarting: "جواب سرور نرسید و معلوم نیست قفل داده‌ها عوض شد یا نه. همگام‌سازی بعدی این را روشن می‌کند. اگر عوض نشده بود، دوباره امتحان کن.",
   },
 
   disconnect: {
@@ -177,7 +177,11 @@ export const SYNC_TEXT = {
     done: "فایل با داده‌های همهٔ دستگاه‌هایت یکی شد.",
     /** The sync stopped before the file was joined. Nothing of the learner's was replaced. */
     noNetwork: "فایل هنوز اضافه نشده است، چون به سرور نرسید. وقتی اینترنت وصل شد، همین فایل را دوباره انتخاب کن.",
-    question: "پیش از اضافه کردن، باید در صفحهٔ همگام‌سازی به یک پرسش جواب بدهی.",
+    /** Things are gone here, so the file waits for an answer. Then come `question.askTitle` and `question.removeHelp` for "no". */
+    askTitle: "اول این‌ها برگردند؟",
+    askText: "این‌ها از این دستگاه حذف شده‌اند ولی روی دستگاه‌های دیگرت هستند:",
+    askNo: "نه",
+    cancelled: "فایل اضافه نشد و چیزی عوض نشد.",
     failed: "فایل اضافه نشد. دوباره امتحان کن.",
   },
 } as const;

@@ -1741,3 +1741,19 @@ input[type="file"] {
     transition: background-color 0.15s, color 0.15s;
   }
 }
+
+/* Sync: a code to write down, and the picture of a connecting code */
+.code-box {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.8;
+}
+.code-box .en {
+  display: block;
+  text-align: center;
+}
+.qr {
+  display: block;
+  width: min(240px, 100%);
+  margin: 16px auto;
+}
