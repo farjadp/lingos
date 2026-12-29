@@ -3,13 +3,16 @@
 import { useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "@/lib/db";
-import { countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, nowIso, parseBackup, type Dump } from "@lingos/core";
+import { countRows, dateLabel, fa, lastSyncedLine, missingLines, NEW_PER_DAY_OPTIONS, nowIso, parseBackup, SYNC_TEXT, type Dump } from "@lingos/core";
 import AccessKey from "@/components/AccessKey";
 import { ask } from "@/lib/ask";
 import { exportAll, restoreAll, wipeAll } from "@/lib/backup";
 import { showHiddenAgain } from "@/lib/content";
+import { Link } from "@/lib/nav";
 import { getPerDay, setPerDay } from "@/lib/plan";
 import { saveJson } from "@/lib/save-file";
+import { addFile, isConnected, useSync } from "@/lib/sync";
+import { SYNC_HERE } from "@/lib/sync-here";
 
 export default function Settings() {
   const counts = useLiveQuery(async () => ({
@@ -25,6 +28,8 @@ export default function Settings() {
   }));
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const sync = useSync().status;
+  const connected = sync?.connection === "connected";
 
   if (!counts) return null;
 
@@ -61,6 +66,17 @@ export default function Settings() {
       } catch (e) {
         return setMsg(e instanceof Error ? e.message : "این فایل خوانده نشد.");
       }
+      if (await isConnected()) {
+        const t = SYNC_TEXT.backup;
+        if (!(await ask({ title: t.title, text: t.text, yes: t.yes }))) return;
+        const q = SYNC_TEXT.question;
+        const how = await addFile(dump, async (gone) => {
+          const lines = missingLines(gone).join("، ");
+          if (await ask({ title: t.askTitle, text: `${t.askText} ${lines}`, yes: q.restore, no: t.askNo })) return "restore";
+          if (await ask({ title: q.askTitle, text: `${lines}. ${q.removeHelp}`, yes: q.askYes, danger: true })) return "delete";
+        });
+        return setMsg({ joined: t.done, cancelled: t.cancelled, no_network: t.noNetwork, failed: t.failed }[how]);
+      }
       const c = countRows(dump);
       const yes = await ask({
         title: "دادهٔ فعلی با این فایل جایگزین شود؟", yes: "جایگزین کن", danger: true,
@@ -90,7 +106,7 @@ export default function Settings() {
     setMsg("");
     const yes = await ask({
       title: "همه چیز از این مرورگر پاک شود؟", yes: "پاک کن", danger: true,
-      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. کلیدی که وارد کرده‌ای هم پاک می‌شود، در پنجره‌های باز دیگر هم. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
+      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. کلیدی که وارد کرده‌ای هم پاک می‌شود، در پنجره‌های باز دیگر هم. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.${connected ? ` ${SYNC_TEXT.wipe.text}` : ""}${connected && sync.codeToWrite ? ` ${SYNC_TEXT.disconnect.codeFirst}` : ""}`,
     });
     if (!yes) return;
     try {
@@ -105,8 +121,7 @@ export default function Settings() {
     <>
       <h1>تنظیمات و داده</h1>
       <p className="lead">
-        کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط در همین مرورگر ذخیره می‌شوند. متن یا عکس فقط
-        وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.
+        {connected ? SYNC_TEXT.lead : "کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط در همین مرورگر ذخیره می‌شوند. متن یا عکس فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی."}
       </p>
 
       <section className="card">
@@ -149,6 +164,14 @@ export default function Settings() {
           />
         </div>
       </section>
+
+      {SYNC_HERE && (
+        <section className="card">
+          <h2>{SYNC_TEXT.title}</h2>
+          <p className="muted">{connected ? lastSyncedLine(sync) : SYNC_TEXT.about}</p>
+          <Link className="btn ghost" href="/settings/sync">{SYNC_TEXT.open}</Link>
+        </section>
+      )}
 
       <AccessKey />
 

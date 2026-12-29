@@ -1,6 +1,6 @@
 import type {
   Attempt, Card, Chat, ChatMessage, ContentBundle, Deck, ErrorOccurrence, ErrorPattern, Exercise, Media, Meta,
-  ReviewEvent, Situation,
+  Book, ReviewEvent, Situation,
 } from "@lingos/core";
 import Dexie, { type EntityTable } from "dexie";
 
@@ -22,6 +22,8 @@ export const db = new Dexie("lingos") as Dexie & {
   meta: EntityTable<Meta, "key">;
   /** Copy of the published content. `from` is missing in older copies, which count as the server's. Not part of a backup. */
   cache: EntityTable<{ key: string; value: ContentBundle; from?: "server" | "app" }, "key">;
+  /** What sync remembers (`Book`). Same database, so it is saved together with the rows. Not part of a backup: it holds learner text of all devices. */
+  sync: EntityTable<{ key: "book"; value: Book }, "key">;
 };
 
 db.version(1).stores({
@@ -41,3 +43,4 @@ db.version(2).stores({
   cache: "key",
 });
 db.version(3).stores({ media: "id" });
+db.version(4).stores({ sync: "key" });

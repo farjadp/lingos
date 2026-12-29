@@ -118,6 +118,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: "@/lib/nav", replacement: here("nav.tsx") },
+      { find: "@/lib/sync-here", replacement: here("sync-here.ts") },
       { find: "@/lib/ai", replacement: here("ai.ts") },
       { find: "@/components/AccessKey", replacement: here("OwnKey.tsx") },
       { find: "@/components/AboutLinks", replacement: here("AboutLinks.tsx") },
