@@ -18,10 +18,6 @@ export async function applyContent(content: ContentBundle, from: ContentFrom, ad
     "rw",
     [db.situations, db.exercises, db.decks, db.cards, db.meta, db.cache, db.attempts],
     async () => {
-      if (from === "app" && (await db.meta.get(NO_READY))) {
-        const have = new Set([...(await db.situations.toCollection().primaryKeys()), ...(await db.decks.toCollection().primaryKeys())]);
-        await hide(...[...content.situation, ...content.deck].map((x) => x.id).filter((id) => !have.has(id)));
-      }
       const plan = planSync(content, {
         situations: await db.situations.toArray(),
         exercises: await db.exercises.toArray(),
@@ -30,6 +26,7 @@ export async function applyContent(content: ContentBundle, from: ContentFrom, ad
         hidden: await hiddenIds(),
         answered: (await db.attempts.orderBy("situationId").uniqueKeys()) as string[],
         addOnly,
+        noNew: from === "app" && !!(await db.meta.get(NO_READY)),
       });
       await db.situations.bulkPut(plan.situations);
       await db.exercises.bulkPut(plan.exercises);

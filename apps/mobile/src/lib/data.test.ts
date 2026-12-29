@@ -263,6 +263,19 @@ describe("mobile data", () => {
       await data.showHiddenAgain(s);
       expect(s.all("situations")).toHaveLength(DEFAULT_CONTENT.situation.length);
     });
+    it("that update does not count as items the learner deleted, also in a backup", async () => {
+      const { s } = await open();
+      await data.startContent(s, older);
+      await data.wipeAll(s);
+      const deleted = s.get("meta", "hidden")?.value;
+      expect(deleted).toEqual([...older.situation, ...older.deck].map((x) => x.id));
+      await data.startContent(s);
+      expect(s.get("meta", "hidden")?.value).toEqual(deleted);
+      const next = (await open()).s;
+      await data.startContent(next);
+      await data.restoreAll(next, backup(s));
+      expect([next.all("situations"), next.get("meta", "hidden")?.value]).toEqual([[], deleted]);
+    });
     it("a first start that cannot be saved is an error", async () => {
       const { s, ctl } = await open();
       ctl.failOn = "INSERT";

@@ -34,6 +34,11 @@ export interface LocalSnapshot {
   answered: string[];
   /** Fill in what is missing and leave every row that is there. */
   addOnly?: boolean;
+  /**
+   * Leave out items that are not on this device. For the app's own content after "delete everything". These
+   * are not in `hidden`: the learner did not delete them, and other devices must not lose them.
+   */
+  noNew?: boolean;
 }
 
 /** Older rows have no `edited` mark, so the place of the card and its extras count too. */
@@ -69,8 +74,8 @@ export function planSync(
   for (const e of local.exercises) exercises.set(e.situationId, [...(exercises.get(e.situationId) ?? []), e]);
 
   content.situation.forEach((s, i) => {
-    if (hidden.has(s.id)) return;
     const old = situations.get(s.id);
+    if (hidden.has(s.id) || (local.noNew && !old)) return;
     // One millisecond apart keeps the admin's order.
     const createdAt = old?.createdAt ?? new Date(now.getTime() - i).toISOString();
     plan.situations.push({
@@ -93,8 +98,8 @@ export function planSync(
   });
 
   for (const d of content.deck) {
-    if (hidden.has(d.id)) continue;
     const old = decks.get(d.id);
+    if (hidden.has(d.id) || (local.noNew && !old)) continue;
     plan.decks.push({ id: d.id, name: d.name, createdAt: old?.createdAt ?? now.toISOString() });
     for (const c of d.cards) {
       const id = `${d.id}:${c.id}`;

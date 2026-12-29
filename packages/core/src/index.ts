@@ -17,4 +17,5 @@ export * from "./mywords";
 export * from "./plan";
 export * from "./stats";
 export * from "./account-sync";
+export * from "./sync-box";
 export { DEFAULT_CONTENT } from "./default-content";
