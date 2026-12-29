@@ -89,10 +89,12 @@ export class Device {
     this.rows[t] = copy(this.list<T>(t).map((r) => (r.id === id ? { ...r, ...patch } : r))) as never;
   }
 
+  /** Ready-made content that comes with the app. */
   content(c: Content = DEFAULT_CONTENT) {
     const p = planSync(c, {
       situations: this.list("situations"), exercises: this.list("exercises"), decks: this.list("decks"), cards: this.list("cards"),
       hidden: this.ids("hidden"), answered: this.list<Attempt>("attempts").map((a) => a.situationId),
+      noNew: this.meta(NO_READY) === true,
     }, new Date(this.now));
     for (const [t, put, del] of [
       ["situations", p.situations, p.removeSituations], ["exercises", p.exercises, p.removeExercises],
@@ -105,6 +107,7 @@ export class Device {
   }
   showHidden(c?: Content) {
     this.setMeta("hidden", undefined);
+    this.setMeta(NO_READY, undefined);
     this.content(c);
   }
 

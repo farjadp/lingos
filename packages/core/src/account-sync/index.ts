@@ -13,6 +13,9 @@
  * - `restore` brings back things that are gone. It does not bring back newer text that a file replaced:
  *   that text is in `conflicts`, and the words on the screen must say so. The learner's own edits since
  *   the last sync are listed there too, because nothing can tell them from the file.
+ * - After `restore`, apply the ready-made content again: "delete everything" took the unused items too.
+ * - Items that stay away because of `noReadyContent` do not go in `hidden`. That list is only for what the
+ *   learner deleted, and it hides on all devices. `planSync` has `noNew` for the others.
  * - `delete` after a real replace does not report the newer text that the file replaced.
  */
 export { acknowledge, pendingRecords, renameDevice, syncDevice, type SyncInput, type SyncResult, type SyncState } from "./sync";

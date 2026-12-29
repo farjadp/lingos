@@ -140,6 +140,13 @@ describe("sync", () => {
     expect(again.cards[0].due).toBe(reviewed.due);
     expect(again.situations.some((s) => s.id === "sit-launch-date")).toBe(false);
   });
+  it("no new items: leaves out what is not here, and still updates and removes what is", () => {
+    const [sit, other] = DEFAULT_CONTENT.situation;
+    const first = planSync({ situation: [sit, { ...other, id: "sit-gone" }], deck: [] }, empty);
+    const p = planSync({ ...DEFAULT_CONTENT, situation: [{ ...sit, text: "newer" }, other] }, { ...empty, ...first, noNew: true });
+    expect(p.situations.map((s) => [s.id, s.text])).toEqual([[sit.id, "newer"]]);
+    expect([p.decks, p.cards, p.removeSituations]).toEqual([[], [], ["sit-gone"]]);
+  });
   it("removes a transfer question that was removed in the admin", () => {
     const first = planSync(DEFAULT_CONTENT, empty);
     const content = { ...DEFAULT_CONTENT, situation: [{ ...DEFAULT_CONTENT.situation[0], transfers: [] }, ...DEFAULT_CONTENT.situation.slice(1)] };

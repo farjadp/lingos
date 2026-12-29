@@ -208,6 +208,62 @@ describe("delete everything when little ready-made content is left", () => {
   });
 });
 
+describe("new ready-made items after everything was deleted on one device", () => {
+  const [oldSit, oldDeck] = [DEFAULT_CONTENT.situation[0], DEFAULT_CONTENT.deck[0]];
+  const newer = { ...DEFAULT_CONTENT, situation: [...DEFAULT_CONTENT.situation, { ...oldSit, id: "sit-new" }], deck: [...DEFAULT_CONTENT.deck, { ...oldDeck, id: "deck-new" }] };
+  const newCard = `deck-new:${oldDeck.cards[0].id}`;
+  const wiped = () => {
+    const all = pair((d) => void d.say("x"));
+    all.a.wipe();
+    answer(all.a, all.account, "delete");
+    settle(all.account, all.a, all.b);
+    return all;
+  };
+
+  it.each([true, false])("stay away there only, with the work on them (reads the others first: %s)", (first) => {
+    const { account, a, b } = wiped();
+    b.content(newer);
+    b.review(newCard, 3);
+    b.edit(newCard, { back: "B NOTE" });
+    b.answer("sit-new:base", "B FIRST");
+    b.sync(account);
+    if (first) a.sync(account);
+    a.content(newer);
+    for (const d of [a, b, a, b]) expect(d.sync(account)).toMatchObject({ confirm: null, conflicts: [] });
+    expect(b.row<Card>("cards", newCard)).toMatchObject({ back: "B NOTE", fsrs: { reps: 1 } });
+    for (const d of [a, b]) {
+      expect(answers(d)).toEqual(["B FIRST"]);
+      expect(d.list("reviews")).toHaveLength(1);
+      expect(d.ids("hidden")).not.toContain("sit-new");
+    }
+    expect(b.row("situations", "sit-new")).toBeTruthy();
+    // What was really deleted stays deleted on both.
+    for (const d of [a, b]) expect(d.row("situations", oldSit.id)).toBeUndefined();
+  });
+
+  it("stay hidden on all devices when the learner deletes them", () => {
+    const { account, a, b } = wiped();
+    for (const d of [a, b]) d.content(newer);
+    expect(a.row("situations", "sit-new")).toBeUndefined();
+    b.removeSituation("sit-new");
+    settle(account, b, a);
+    expect(a.ids("hidden")).toContain("sit-new");
+    a.showHidden(newer);
+    settle(account, a, b);
+    b.content(newer);
+    for (const d of [a, b]) expect(d.row("situations", "sit-new")).toBeTruthy();
+  });
+
+  it("come with the next content after a restore", () => {
+    const { account, a } = pair((d) => void d.answer(`${sit}:base`, "x"));
+    a.wipe();
+    answer(a, account, "restore");
+    a.content(newer);
+    expect(a.list("situations")).toHaveLength(newer.situation.length);
+    expect(a.sync(account).confirm).toBeNull();
+  });
+});
+
 describe("lost tables", () => {
   it("asks when work that was kept in a deleted deck and situation is lost", () => {
     const account = new Account();

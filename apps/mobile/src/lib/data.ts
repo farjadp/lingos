@@ -15,9 +15,6 @@ const hide = (tx: Tx, ...ids: string[]) =>
 const NO_READY = "noReadyContent";
 
 function putContent(tx: Tx, content: ContentBundle, from: ContentFrom, addOnly = false) {
-  if (from === "app" && tx.get("meta", NO_READY))
-    hide(tx, ...content.situation.filter((x) => !tx.get("situations", x.id)).map((x) => x.id),
-      ...content.deck.filter((x) => !tx.get("decks", x.id)).map((x) => x.id));
   const plan = planSync(content, {
     situations: tx.all("situations"),
     exercises: tx.all("exercises"),
@@ -26,6 +23,7 @@ function putContent(tx: Tx, content: ContentBundle, from: ContentFrom, addOnly =
     hidden: hiddenIds(tx),
     answered: [...new Set(tx.all("attempts").map((a) => a.situationId))],
     addOnly,
+    noNew: from === "app" && !!tx.get("meta", NO_READY),
   });
   tx.put("situations", ...plan.situations);
   tx.put("exercises", ...plan.exercises);
