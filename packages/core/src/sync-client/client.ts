@@ -176,7 +176,9 @@ export class SyncClient {
   /** The person says that the new recovery code is theirs, made on another device. */
   codeIsMine(): Promise<void> {
     return this.act(async (c) => {
-      await this.know(c, (await this.me(c)).recoveryVersion);
+      const { recoveryVersion } = await this.me(c);
+      // The same version: a restart may just have finished, and its code has not been seen yet.
+      if (recoveryVersion !== c.on.known) await this.know(c, recoveryVersion);
     });
   }
 

@@ -22,7 +22,7 @@ const client = new SyncClient({ db, secrets, crypto, network, now, app, wordsDec
 6. **`alone`** (web): `(work) => navigator.locks.request("lingos-sync", work)`. Two windows must not sync at once.
 7. **The app's own functions that touch everything:**
    - "Delete everything" calls `await client.disconnect()` first, or it asks whether to delete on all devices. The book holds learner text.
-   - Restoring a backup while connected calls `addBackup(dump)`. No answer means that it is joined. An error means that it is not. A question means that it is not joined yet: ask, then `addBackup(dump, { question, choice })` with the same file. A real replace first says that it changes every device and saves a file of the current state.
+   - Restoring a backup while connected calls `addBackup(dump)`. No answer means that it is joined. An error means that it is not. A question means that it is not joined yet: ask, then `addBackup(dump, { question, choice })` with the same file. Do not use `answer()` for this question: it leaves the file out. A real replace first says that it changes every device and saves a file of the current state.
 8. **When to sync**: call `client.sync()` when the app opens, when it comes back to the front, when the network returns, and about 30 seconds after the last change. Without a connection it does nothing. After `server_busy` or `no_network`, wait longer each time.
 9. **Screens**, from `status` (below).
 
