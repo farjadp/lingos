@@ -26,20 +26,23 @@ const FA: TextStyle = { direction: "rtl", writingDirection: "rtl", textAlign: we
 const FIELD_FA: TextStyle = { textAlign: "right" };
 const EN: TextStyle = { direction: "ltr", writingDirection: "ltr", textAlign: "left" };
 
-type TProps = { children: ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean; small?: boolean; center?: boolean; alert?: boolean };
-export function T({ children, style, bold, muted, small, center, alert }: TProps) {
+type TProps = { children: ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean; small?: boolean; center?: boolean; alert?: boolean;
+  /** The learner can hold it and copy. */
+  selectable?: boolean;
+};
+export function T({ children, style, bold, muted, small, center, alert, selectable }: TProps) {
   const dark = useContext(Dark);
   return (
-    <RNText accessibilityLiveRegion={alert ? "polite" : undefined} style={[
+    <RNText accessibilityLiveRegion={alert ? "polite" : undefined} selectable={selectable} style={[
       FA, s.text, { color: dark ? C.white : C.ink }, small && s.small, bold && s.bold,
       muted && { color: dark ? C.darkMuted : C.muted }, center && { textAlign: "center" }, style,
     ]}>{children}</RNText>
   );
 }
-export function En({ children, style, bold, muted, small, center }: TProps) {
+export function En({ children, style, bold, muted, small, center, selectable }: TProps) {
   const dark = useContext(Dark);
   return (
-    <RNText style={[
+    <RNText selectable={selectable} style={[
       EN, s.en, { color: dark ? C.white : C.ink }, small && s.enSmall, bold && s.enBold,
       muted && { color: dark ? C.darkMuted : C.muted }, center && { textAlign: "center" }, style,
     ]}>{children}</RNText>

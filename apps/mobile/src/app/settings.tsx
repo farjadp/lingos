@@ -1,10 +1,13 @@
-import { AI_KEY_PAGE, AI_SERVICE, type AiService, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, openOwnAi, parseBackup, serverAddress } from "@lingos/core";
+import { AI_KEY_PAGE, AI_SERVICE, type AiService, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, openOwnAi, parseBackup, serverAddress, SYNC_TEXT } from "@lingos/core";
+import { router } from "expo-router";
 import { useState } from "react";
 import { Linking, View } from "react-native";
+import { RefreshCw } from "@/icons";
 import { useApp, useJob, useStore } from "@/lib/app";
 import { exportAll, getPerDay, restoreAll, setPerDay, showHiddenAgain, wipeAll } from "@/lib/data";
 import { ask, openTextFile, shareFile } from "@/lib/device";
-import { Btn, Card, Field, H1, H2, Lead, Mix, Notice, Pick, Problem, Row, Screen, T } from "@/ui";
+import { safely, useSync } from "@/lib/sync";
+import { Btn, Card, Field, H1, H2, Lead, LinkRow, Mix, Notice, Pick, Problem, Row, Screen, T } from "@/ui";
 
 const SERVICES = (["openai", "gemini", "anthropic"] as const).map((v) => ({ v, t: AI_SERVICE[v] }));
 
@@ -106,6 +109,8 @@ function Server() {
 export default function Settings() {
   const s = useStore();
   const { connect, setMyAi } = useApp();
+  const { client, status } = useSync();
+  const synced = status?.connection === "connected";
   const { job, error, run } = useJob();
   const [msg, setMsg] = useState("");
   /** Goes up after a wipe, so the fields start empty again. */
@@ -121,13 +126,14 @@ export default function Settings() {
         <Problem>{error}</Problem>
       </>
     ) : undefined}>
-      <View><H1>تنظیمات و داده</H1><Lead>کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط روی همین گوشی‌اند. متن، عکس یا صدا فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.</Lead></View>
+      <View><H1>تنظیمات و داده</H1><Lead>{synced ? SYNC_TEXT.intro : "کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط روی همین گوشی‌اند."} متن، عکس یا صدا فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.</Lead></View>
       <Card>
         <H2>اندازهٔ هر روز</H2>
         <Pick label="چند واژه و کارت تازه در روز؟" value={getPerDay(s)} options={NEW_PER_DAY_OPTIONS.map((v) => ({ v, t: fa(v) }))}
           onChange={(v) => run("day", async () => { await setPerDay(s, v); }, "ذخیره نشد. دوباره امتحان کن.")} />
         <T muted small>کارت‌های قبلی همیشه سر وقت می‌آیند. عدد بزرگ یعنی مرور بیشتر در هفته‌های بعد.</T>
       </Card>
+      <Card style={{ padding: 0, overflow: "hidden" }}><LinkRow title={SYNC_TEXT.title} note={SYNC_TEXT.about} Icon={RefreshCw} onPress={() => router.push("/sync")} /></Card>
       <MyKey key={`key-${wiped}`} />
       <Server key={`server-${wiped}`} />
       <Card>
@@ -147,6 +153,18 @@ export default function Settings() {
             if (text === null) return;
             const dump = parseBackup(text);
             const c = countRows(dump);
+            // Read again and not from the screen: replacing everything on a connected phone would change every device.
+            const before = await safely(() => client.status());
+            if (before.connection === "connected") {
+              if (before.question) throw new Error(SYNC_TEXT.backup.question);
+              if (!(await ask(SYNC_TEXT.backup.title, SYNC_TEXT.backup.text, SYNC_TEXT.backup.yes, false))) return;
+              const after = await safely(() => client.addBackup(dump));
+              if (after.problem === "no_network") throw new Error(SYNC_TEXT.backup.noNetwork);
+              if (after.question) throw new Error(SYNC_TEXT.backup.question);
+              if (after.problem || after.connection !== "connected") throw new Error(SYNC_TEXT.backup.failed);
+              setMsg(SYNC_TEXT.backup.done);
+              return;
+            }
             if (!(await ask("همهٔ دادهٔ فعلی جایگزین شود؟",
               `این فایل ${fa(c.cards)} کارت، ${fa(c.reviews)} مرور، ${fa(c.situations)} موقعیت و ${fa(c.attempts)} پاسخ دارد. دادهٔ فعلی این گوشی پاک می‌شود.`, "جایگزین کن"))) return;
             await restoreAll(s, dump);
@@ -165,7 +183,9 @@ export default function Settings() {
         <H2>پاک کردن همه چیز</H2>
         <T muted style={{ marginBottom: 8 }}>کارت‌ها، مرورها، موقعیت‌ها، پاسخ‌ها، خطاها و گفت‌وگوها، با کلید هوش مصنوعی و نشانی سرور از این گوشی حذف می‌شوند.</T>
         <Btn kind="ghost" danger disabled={!!job} onPress={() => run("wipe", async () => {
-          if (!(await ask("همه چیز پاک شود؟", `${all} با کلید هوش مصنوعی و نشانی سرور پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`, "پاک کن"))) return;
+          if (!(await ask("همه چیز پاک شود؟", `${all} با کلید هوش مصنوعی و نشانی سرور پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.${synced ? ` ${SYNC_TEXT.wipe.text}` : ""}`, "پاک کن"))) return;
+          // Before anything is gone, so that sync can never take an empty phone for a wish to delete.
+          await client.disconnect();
           // The keys first: if that fails, nothing else is gone and "not deleted" is true.
           await setMyAi(null);
           await connect(null);

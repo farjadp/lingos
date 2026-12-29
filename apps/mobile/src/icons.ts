@@ -34,3 +34,4 @@ export { default as Superscript } from "lucide-react-native/icons/superscript";
 export { default as Subscript } from "lucide-react-native/icons/subscript";
 export { default as CircleDot } from "lucide-react-native/icons/circle-dot";
 export type { LucideIcon } from "lucide-react-native";
+export { default as RefreshCw } from "lucide-react-native/icons/refresh-cw";
