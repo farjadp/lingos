@@ -9,5 +9,5 @@ export default defineConfig({
       "server-only": path.join(import.meta.dirname, "src/server/test-empty.ts"),
     },
   },
-  test: { include: ["src/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 60_000 },
+  test: { include: ["src/**/*.test.ts", "static/**/*.test.ts"], testTimeout: 30_000, hookTimeout: 60_000 },
 });
