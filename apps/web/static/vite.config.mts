@@ -11,10 +11,11 @@ const here = (...p: string[]) => path.join(import.meta.dirname, ...p);
 /** A repair that cannot wait. See "Emergency" in README.md. */
 const urgent = process.env.LINGOS_URGENT === "1";
 const out = path.resolve(process.env.LINGOS_STATIC_OUT || here("../build/out"));
-// The build empties this folder first. A wrong address must not cost anybody their files.
+// The build empties this folder first. A wrong address must not cost anybody their files. Only a finished build has a
+// version in sw.js: the source of this app has the same file, and may hold the owner's content.json.
 if (process.env.LINGOS_STATIC_OUT && existsSync(out) && readdirSync(out).length) {
   const sw = path.join(out, "sw.js");
-  if (!existsSync(sw) || !readFileSync(sw, "utf8").includes("const CACHE = `lingos-")) throw new Error(`${out} is not empty and not an earlier build. Choose an empty folder in LINGOS_STATIC_OUT.`);
+  if (!existsSync(sw) || !/^const VERSION = "[0-9a-f]{16}";$/m.test(readFileSync(sw, "utf8"))) throw new Error(`${out} is not empty and not an earlier build. Choose an empty folder in LINGOS_STATIC_OUT.`);
 }
 
 /** Nothing but this address and the three AI services. No inline script and no inline style sheet.
