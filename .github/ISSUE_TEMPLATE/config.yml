@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Security problem
+    url: https://github.com/farjadp/lingos/security/policy
+    about: Do not write it in a public issue. This page says how to report it. مشکل امنیتی را عمومی ننویس.
+  - name: 📖 Guide
+    url: https://github.com/farjadp/lingos/blob/main/docs/guide.md
+    about: AI keys, the phone, cards and words.
