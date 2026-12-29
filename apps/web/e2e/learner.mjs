@@ -1,5 +1,5 @@
 // Questions before a delete, the backup file, and ready-made content without a server, in a real browser.
-// Run `npm run build` first. Usage: node e2e/learner.mjs [--shots=folder]
+// Run `npm run build:server` first. Usage: node e2e/learner.mjs [--shots=folder]
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -186,18 +186,21 @@ try {
       if ((await box(p).count()) !== 1) bad.push("a double click closes or doubles the question");
       await p.keyboard.press("Escape");
       // Read in the page at the moment the question appears, so a slow computer cannot be late.
-      let early = true;
+      let shut = 0;
       await start(c, async (b) => {
-        early = await b.evaluate((x, name) => new Promise((done) => {
+        shut = await b.evaluate((x, name) => new Promise((done) => {
+          let since = 0;
           const o = new MutationObserver(() => {
             const it = [...document.querySelectorAll("dialog[role=alertdialog] button")].find((y) => y.textContent === name);
-            if (it) { o.disconnect(); done(!it.disabled); }
+            if (!it) return;
+            since ||= performance.now();
+            if (!it.disabled) { o.disconnect(); done(performance.now() - since); }
           });
-          o.observe(document.body, { childList: true, subtree: true });
+          o.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
           x.click(); x.click(); x.click();
         }), c.yes);
       });
-      if (early) bad.push("yes is ready too early");
+      if (shut < 400) bad.push(`yes is ready after ${Math.round(shut)} ms`);
       await same("three presses in one moment");
       await p.keyboard.press("Escape");
       await closed("Escape after three presses");
@@ -230,13 +233,25 @@ try {
 
     await start(c);
     await canAnswer(p, c.yes);
-    if (c.name === "a full wipe") await p.evaluate(() => {
+    const other = c.name === "a full wipe" && await p.context().newPage();
+    if (other) {
+      await other.goto(`${B}/settings`);
+      await other.evaluate(() => sessionStorage.setItem("lingos:card", JSON.stringify({ front: "typed in the other window" })));
+      await other.goto(`${B}/decks/card`);
+      await other.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).waitFor();
+      await other.evaluate(() => { window.same = true; });
+    }
+    if (other) await p.evaluate(() => {
       localStorage.setItem("lingos-access-key", "sk-test-not-a-real-key-0002");
       sessionStorage.setItem("lingos:card", JSON.stringify({ front: "typed before" }));
     });
     await box(p).getByRole("button", { name: c.yes, exact: true }).evaluate((b) => { b.click(); b.click(); });
     ok(`${c.name}: a yes does it, once`, (await until(async () => c.gone(await rows(p)))) && (await box(p).count()) === 0);
   }
+  const other = p.context().pages().find((x) => x !== p);
+  ok("another open window forgets its last typed card too, without a reload", await until(() => other.evaluate(() => window.same && !Object.keys(sessionStorage).some((k) => k.startsWith("lingos")))));
+  await other.getByRole("button", { name: "نگه‌داشتن روی کارت برای کارت بعدی" }).click();
+  ok("and does not write it back later", await until(() => other.evaluate(() => sessionStorage.getItem("lingos:card") !== null)) && !(await other.evaluate(() => sessionStorage.getItem("lingos:card"))).includes("typed"));
   ok("a full wipe also removes the key and the last typed card", await until(() => p.evaluate(() => ![...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((k) => k.startsWith("lingos")))));
   ok("a wiped browser stays empty after a reload", await p.reload().then(() => p.waitForSelector("text=۰ کارت")).then(() => true));
   await p.context().close();

@@ -2,7 +2,7 @@
 
 The same learner screens as the server version, without Next.js, a database or the admin panel. It works offline after the first visit and can be installed from the browser (on a Mac: Safari, File, Add to Dock).
 
-- `npm run build:static -w apps/web` writes `apps/web/build/out`, or the folder in `LINGOS_STATIC_OUT`. That folder must be empty or hold an earlier build.
+- `npm run build` in the root (the same as `npm run build:static -w apps/web`) writes `apps/web/build/out`, or the folder in `LINGOS_STATIC_OUT`. That folder must be empty or hold an earlier build.
 - `npm run e2e:static -w apps/web` tests it in a browser. Build first.
 - Host it at the root of an https address. `_headers` is for hosts that read it, such as Cloudflare. The content policy is also in the page itself.
 - Do not add a long cache rule for any file, `/assets/` too. Hosts put it on a "not found" as well, and a browser that asks during an update would remember that.
@@ -25,7 +25,7 @@ An ordinary new version never reloads an open page (an urgent one does, see Emer
 
 When a published version is dangerous, or does not start:
 
-1. Repair it, then build with `LINGOS_URGENT=1 npm run build:static -w apps/web` and publish. The build gets a new version number, also when nothing else changed. A device takes this version as soon as it looks for one: when the app is opened, or when a window that was open for an hour is shown again. It does not wait for other windows, and open pages load again. **Text that is not saved is lost**, so do not use it for ordinary versions.
+1. Repair it, then build with `LINGOS_URGENT=1 npm run build` and publish. The build gets a new version number, also when nothing else changed. A device takes this version as soon as it looks for one: when the app is opened, or when a window that was open for an hour is shown again. It does not wait for other windows, and open pages load again. **Text that is not saved is lost**, so do not use it for ordinary versions.
 2. On every device, close all LingOS windows and open the app once with a connection.
 3. If the bad version could read the AI key, delete that key at the AI service, make a new one and enter it in settings.
 4. If sync is in use, restart it with a new key after every device has the repaired version.

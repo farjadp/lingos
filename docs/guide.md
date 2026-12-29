@@ -80,7 +80,7 @@ Text and photos are sent to an AI provider only when you press the button for it
 ## Make the pictures of the README again
 
 ```bash
-npm run build && npm run bundle -w apps/mobile
+npm run build:server && npm run bundle -w apps/mobile
 ```
 
 ```bash

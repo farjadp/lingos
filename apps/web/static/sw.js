@@ -25,11 +25,11 @@ async function save() {
 }
 /** Take the place of the old version now. Chrome loses this request when it stops the old worker at the same moment: the new
  * version then waits, and the next opening hangs. So it asks again. */
-function takePlace() {
-  for (const ms of [500, 1500, 4000, 10_000]) setTimeout(() => self.registration.waiting && self.skipWaiting(), ms);
+function takePlace(again, may) {
+  for (const ms of again) setTimeout(async () => self.registration.waiting && (await may()) && self.skipWaiting(), ms);
   return self.skipWaiting();
 }
-self.addEventListener("install", (e) => e.waitUntil(save().then(() => URGENT && takePlace())));
+self.addEventListener("install", (e) => e.waitUntil(save().then(() => URGENT && takePlace([500, 1500, 4000, 10_000], () => true))));
 
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   const old = (await caches.keys()).filter((k) => k.startsWith("lingos-") && k !== CACHE);
@@ -41,12 +41,14 @@ self.addEventListener("activate", (e) => e.waitUntil((async () => {
 })()));
 
 self.addEventListener("message", (e) => {
-  if (e.data !== "use-now") return;
+  if (e.data?.do !== "use-now") return;
+  // Another window may hold an answer that is not saved, and the data has one version at a time.
+  // After `until` the page goes on with the old version, and the learner may be writing in it.
+  const may = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).length <= 1 && Date.now() < e.data.until;
   e.waitUntil((async () => {
-    // Another window may hold an answer that is not saved, and the data has one version at a time.
-    const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    e.ports[0]?.postMessage(open.length > 1 ? "no" : "yes");
-    if (open.length <= 1) await takePlace();
+    const yes = await may();
+    e.ports[0]?.postMessage(yes ? "yes" : "no");
+    if (yes) await takePlace([500, 1500, 3000], may);
   })());
 });
 
