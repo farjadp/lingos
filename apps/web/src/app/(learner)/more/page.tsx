@@ -1,5 +1,5 @@
 import { ChartColumn, Library, Settings, TriangleAlert } from "lucide-react";
-import Link from "next/link";
+import { Link } from "@/lib/nav";
 
 const LINKS = [
   { href: "/decks", Icon: Library, label: "دسته‌ها", about: "کارت‌هایت، ساختن و حذف کردنشان" },

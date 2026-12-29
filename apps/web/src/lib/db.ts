@@ -20,8 +20,8 @@ export const db = new Dexie("lingos") as Dexie & {
   messages: EntityTable<ChatMessage, "id">;
   media: EntityTable<Media, "id">;
   meta: EntityTable<Meta, "key">;
-  /** Copy of the server's published content. Not part of a backup. */
-  cache: EntityTable<{ key: string; value: ContentBundle }, "key">;
+  /** Copy of the published content. `from` is missing in older copies, which count as the server's. Not part of a backup. */
+  cache: EntityTable<{ key: string; value: ContentBundle; from?: "server" | "app" }, "key">;
 };
 
 db.version(1).stores({
