@@ -5,7 +5,9 @@ The same learner screens as the server version, without Next.js, a database or t
 - `npm run build:static -w apps/web` writes `apps/web/build/out`.
 - `npm run e2e:static -w apps/web` tests it in a browser. Build first.
 - Host it at the root of an https address. `_headers` is for hosts that read it, such as Cloudflare. The content policy is also in the page itself.
-- Do not cache `sw.js` or the pages for long on the host, or a new version comes late.
+- Do not add a long cache rule for any file, `/assets/` too. Hosts put it on a "not found" as well, and a browser that asks during an update would remember that.
+- For an unknown address the host should send `404.html` with status 404 (on Cloudflare: `"not_found_handling": "404-page"`).
+- The host must read `_headers` before sync is used on it. The rule that no other site may show the app in a frame exists only there. Check the real host with `node apps/web/e2e/static.mjs --base=https://the-address`.
 
 ## Content
 
@@ -15,4 +17,19 @@ Export the content in the admin panel, then run `node apps/web/static/content.mj
 
 `nav.tsx`, `ai.ts`, `OwnKey.tsx` and `AboutLinks.tsx` take the place of files with the same job in `src`. Keep their exports equal. AI requests go from the browser straight to the service of the learner's own key, after a question that names the service.
 
-A new version never reloads an open page. It starts when the app is opened again, or when the learner presses the button. Learner data stays in IndexedDB and is not part of a version.
+An ordinary new version never reloads an open page (an urgent one does, see Emergency). It starts when the app is opened again, or when the learner presses the button. Learner data stays in IndexedDB and is not part of a version.
+
+## Emergency
+
+When a published version is dangerous, or does not start:
+
+1. Repair it, then build with `LINGOS_URGENT=1 npm run build:static -w apps/web` and publish. The build gets a new version number, also when nothing else changed. A device takes this version as soon as it looks for one: when the app is opened, or when a window that was open for an hour is shown again. It does not wait for other windows, and open pages load again. **Text that is not saved is lost**, so do not use it for ordinary versions.
+2. On every device, close all LingOS windows and open the app once with a connection.
+3. If the bad version could read the AI key, delete that key at the AI service, make a new one and enter it in settings.
+4. If sync is in use, restart it with a new key after every device has the repaired version.
+
+Keep building with `LINGOS_URGENT=1` until every device has a repaired version. A device that missed the urgent one gets only the newest.
+
+Never send `Clear-Site-Data` with `"storage"` or `"*"`. It deletes the learner's data on that device, and that is often the only copy.
+
+An ordinary version also replaces one that fails before its first screen: the page says so, and the next opening starts the new version if no other window is open. Nothing is lost, because such a page never had a field to write in.
