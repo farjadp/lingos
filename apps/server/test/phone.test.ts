@@ -159,7 +159,7 @@ describe("the phone's storage", () => {
     await old.card("from the file", p);
     await a.card("one");
     await settle(a, b);
-    expect(await a.client.addBackup(parseBackup(JSON.stringify(data.exportAll(old.s))))).toMatchObject({ problem: undefined, question: undefined });
+    expect(await a.client.addBackup(parseBackup(JSON.stringify(data.exportAll(old.s))))).toBeUndefined();
     await settle(a, b);
     for (const x of [a, b]) expect([x.mine(), x.s.get("media", p.id)?.data === p.data]).toEqual([["from the file", "one"], true]);
   });

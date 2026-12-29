@@ -158,10 +158,8 @@ export default function Settings() {
             if (before.connection === "connected") {
               if (before.question) throw new Error(SYNC_TEXT.backup.question);
               if (!(await ask(SYNC_TEXT.backup.title, SYNC_TEXT.backup.text, SYNC_TEXT.backup.yes, false))) return;
-              const after = await safely(() => client.addBackup(dump));
-              if (after.problem === "no_network") throw new Error(SYNC_TEXT.backup.noNetwork);
-              if (after.question) throw new Error(SYNC_TEXT.backup.question);
-              if (after.problem || after.connection !== "connected") throw new Error(SYNC_TEXT.backup.failed);
+              const question = await safely(() => client.addBackup(dump), { no_network: SYNC_TEXT.backup.noNetwork });
+              if (question) throw new Error(SYNC_TEXT.backup.question);
               setMsg(SYNC_TEXT.backup.done);
               return;
             }

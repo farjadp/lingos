@@ -132,7 +132,7 @@ export default function SyncScreen() {
           }}>{X.recovery.written}</Btn>
         </Card>
       )}
-      {stolen && !code && (
+      {(stolen || s.unfinished === "restart") && !code && (
         <Card>
           <H2>{X.restart.title}</H2>
           <T>{X.restart.steps}</T>

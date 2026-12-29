@@ -1,4 +1,4 @@
-import { fetchNetwork, SYNC_FAILED, SyncClient, SyncError, syncProblem, type DeviceInfo, type SyncStatus } from "@lingos/core";
+import { fetchNetwork, SYNC_FAILED, SyncClient, SyncError, syncProblem, type DeviceInfo, type SyncProblem, type SyncStatus } from "@lingos/core";
 import Constants from "expo-constants";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
@@ -51,10 +51,10 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 export const thisDevice = (name: string): DeviceInfo => ({ name: name.trim().slice(0, 60), kind: Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web" });
 
 /** Every step of sync goes through here. An error becomes one of the fixed sentences and is never shown or logged itself. */
-export async function safely<T>(work: () => Promise<T>): Promise<T> {
+export async function safely<T>(work: () => Promise<T>, own: Partial<Record<SyncProblem, string>> = {}): Promise<T> {
   try {
     return await work();
   } catch (e) {
-    throw new Error(e instanceof SyncError ? syncProblem(e.code, e.by) : SYNC_FAILED);
+    throw new Error(e instanceof SyncError ? own[e.code] ?? syncProblem(e.code, e.by) : SYNC_FAILED);
   }
 }
