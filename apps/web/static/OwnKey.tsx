@@ -1,7 +1,7 @@
 import { AI_KEY_PAGE, AI_SERVICE, openOwnAi, directTransport, type AiService } from "@lingos/core";
 import { useState } from "react";
 import En from "@/components/En";
-import { useWiped } from "@/lib/wiped";
+import { useWiped, wipedAt } from "@/lib/wiped";
 import { messageOf, savedAi, saveAi } from "./ai";
 
 /** Takes the place of `AccessKey` in the static build. */
@@ -21,9 +21,11 @@ export default function OwnKey() {
     if (busy) return;
     setBusy(true);
     say("");
+    const before = wipedAt();
     try {
       const clean = key.trim();
       const next = await openOwnAi(service, clean, directTransport({ service, key: clean }, true));
+      if (wipedAt() !== before) throw new Error("کلید ذخیره نشد، چون همه چیز همین حالا پاک شد. اگر می‌خواهی، دوباره واردش کن.");
       // A yes belongs to one service. It stays when only the key changes.
       const old = savedAi()?.ai;
       saveAi({ ...next, agreed: old?.service === service && old.agreed }, stays);
@@ -45,7 +47,7 @@ export default function OwnKey() {
       <form onSubmit={check}>
         <div className="field">
           <label className="label" htmlFor="ai-service">سرویس</label>
-          <select id="ai-service" value={service} onChange={(e) => { setService(e.target.value as AiService); say(""); }}>
+          <select id="ai-service" value={service} disabled={busy} onChange={(e) => { setService(e.target.value as AiService); say(""); }}>
             {Object.entries(AI_SERVICE).map(([v, t]) => <option key={v} value={v}>{t}</option>)}
           </select>
           {service === "anthropic" && <p className="muted small">این سرویس صدا نمی‌گیرد. برای تبدیل صدا به متن، <En>OpenAI</En> یا <En>Gemini</En> را انتخاب کن.</p>}
@@ -55,7 +57,7 @@ export default function OwnKey() {
           <input id="ai-key" type="password" className="en" dir="ltr" autoComplete="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value)} />
           <p className="muted small">کلید فقط به همان سرویس می‌رود و در فایل پشتیبان نیست.</p>
         </div>
-        <label className="row field"><input type="checkbox" checked={stays} onChange={(e) => {
+        <label className="row field"><input type="checkbox" checked={stays} disabled={busy} onChange={(e) => {
           setStays(e.target.checked);
           const now = savedAi();
           if (now) { saveAi(now.ai, e.target.checked); setSaved(savedAi()); }

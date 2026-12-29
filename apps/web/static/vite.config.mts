@@ -2,8 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
-import { CONTENT_KINDS, parseBundle } from "../../../packages/core/src/content";
-import { DEFAULT_CONTENT } from "../../../packages/core/src/default-content";
+import { contentFor } from "./bundle";
 
 /** The learner app as plain files, for any https address of its own. See README.md here. */
 
@@ -52,15 +51,8 @@ const MANIFEST = {
   ],
 };
 
-/** The same path and shape as the server's /api/content, so the phone app can read it too. */
-function content(): string {
-  const file = here("content.json");
-  const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : DEFAULT_CONTENT;
-  const good = parseBundle(raw);
-  for (const k of CONTENT_KINDS) if (good[k].length !== (raw[k]?.length ?? 0)) throw new Error(`content.json has a broken "${k}" item.`);
-  if (!good.situation.length && !good.word.length) throw new Error("content.json is empty.");
-  return JSON.stringify(good);
-}
+/** At /api/content, as on the server, so the phone app can read it too. Read first: a mistake in it must not cost the earlier build. */
+const content = contentFor(existsSync(here("content.json")) ? readFileSync(here("content.json"), "utf8") : undefined);
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
@@ -83,7 +75,7 @@ function plainFiles(): Plugin {
     ],
     generateBundle() {
       const add = (fileName: string, source: string | Uint8Array) => this.emitFile({ type: "asset", fileName, source });
-      add("api/content", content());
+      add("api/content", content);
       add("_headers", HEADERS);
       add("manifest.webmanifest", JSON.stringify(MANIFEST));
       add("apple-icon.png", readFileSync(here("../src/app/apple-icon.png")));
