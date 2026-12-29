@@ -16,4 +16,5 @@ export * from "./learn";
 export * from "./mywords";
 export * from "./plan";
 export * from "./stats";
+export * from "./account-sync";
 export { DEFAULT_CONTENT } from "./default-content";
