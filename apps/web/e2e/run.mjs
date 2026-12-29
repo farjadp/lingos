@@ -691,7 +691,7 @@ try {
   await L.context().close();
 
   const bad = [];
-  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/words/new", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/decks/card", "/errors", "/insights", "/settings"]) {
+  for (const u of ["/", "/practice", "/capture", "/review", "/words", "/words/new", "/translate", "/photo", "/talk", "/talk/run?partner=p-maya", "/more", "/decks", "/decks/card", "/errors", "/insights", "/settings", "/settings/sync"]) {
     await m.goto(B + u);
     await m.waitForSelector("main h1, main .card");
     if (!(await wide(m))) bad.push(u);
