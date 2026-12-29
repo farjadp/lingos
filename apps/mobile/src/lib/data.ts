@@ -1,5 +1,5 @@
 import {
-  dayKey, makeDump, myWords, newFsrsState, nowIso, offlineContent, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
+  dayKey, hiddenByWipe, makeDump, myWords, newFsrsState, nowIso, offlineContent, perDayOf, planSync, reviewCard, TABLES, uid, unusedMedia,
   type Attempt, type Card, type ContentBundle, type ContentFrom, type Dump, type Grade, type Media, type Word,
 } from "@lingos/core";
 import type { Store, Tx } from "./store";
@@ -323,8 +323,8 @@ export const restoreAll = (s: Store, d: Dump) =>
 /** Ready-made content stays away too, until the learner asks for it or connects a server with other content. */
 export const wipeAll = (s: Store) =>
   s.mutate((tx) => {
-    const c = tx.get("cache", "content")?.value;
+    const hidden = hiddenByWipe({ situations: tx.all("situations"), decks: tx.all("decks"), cards: tx.all("cards"), hidden: hiddenIds(tx) });
     for (const t of TABLES) tx.clear(t);
-    if (c) hide(tx, ...[...c.situation, ...c.deck].map((x) => x.id));
+    tx.put("meta", { key: "hidden", value: hidden });
     tx.put("meta", { key: NO_READY, value: true });
   });

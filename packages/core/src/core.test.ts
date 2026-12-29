@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bumpQuestionVersions, cardsFromCsv, uid, CONTENT_KINDS, CONTENT_SCHEMAS, DEFAULT_CONTENT, fa, makeDump, newFsrsState,
-  parseBackup, parseBundle, planSync, previewIntervals, reviewCard, searchWords, streak, type Card,
+  hiddenByWipe, parseBackup, parseBundle, planSync, previewIntervals, reviewCard, searchWords, streak, type Card,
   isTooSoon, offlineContent, progress, serverAddress, type Attempt, type Exercise,
 } from "./index";
 
@@ -146,6 +146,27 @@ describe("sync", () => {
     const p = planSync({ ...DEFAULT_CONTENT, situation: [{ ...sit, text: "newer" }, other] }, { ...empty, ...first, noNew: true });
     expect(p.situations.map((s) => [s.id, s.text])).toEqual([[sit.id, "newer"]]);
     expect([p.decks, p.cards, p.removeSituations]).toEqual([[], [], ["sit-gone"]]);
+  });
+  it("delete everything hides what is on the device and what was hidden, not what it never had", () => {
+    const first = planSync(DEFAULT_CONTENT, empty);
+    const [sit, other] = first.situations;
+    const [deck] = first.decks;
+    const [c, d] = first.cards;
+    const own = uid();
+    const none = { situations: [], decks: [], cards: [], hidden: [] };
+    expect(hiddenByWipe(none)).toEqual([]);
+    expect(hiddenByWipe({ ...none, hidden: ["old"] })).toEqual(["old"]);
+    expect(hiddenByWipe({
+      situations: [sit, { ...other, id: own, sourceType: "manual" }],
+      decks: [deck, { ...deck, id: own }],
+      // One was moved to the learner's own deck, and one is the learner's.
+      cards: [c, { ...d, deckId: own }, { ...d, id: own, deckId: own, source: "manual" }],
+      hidden: ["old", sit.id],
+    })).toEqual(["old", sit.id, deck.id]);
+    // Work from another device can be here without its deck. The rest of that deck was never here.
+    expect(hiddenByWipe({ ...none, cards: [c] })).toEqual([c.id]);
+    const after = planSync(DEFAULT_CONTENT, { ...empty, hidden: hiddenByWipe({ ...none, ...first }) });
+    expect([after.situations, after.decks, after.cards]).toEqual([[], [], []]);
   });
   it("removes a transfer question that was removed in the admin", () => {
     const first = planSync(DEFAULT_CONTENT, empty);
