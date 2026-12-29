@@ -1,4 +1,4 @@
-import { AI_KEY_PAGE, AI_SERVICE, type AiService, countRows, dateLabel, fa, NEW_PER_DAY_OPTIONS, openOwnAi, parseBackup, serverAddress, SYNC_TEXT } from "@lingos/core";
+import { AI_KEY_PAGE, AI_SERVICE, type AiService, type Answer, countRows, dateLabel, fa, missingLines, NEW_PER_DAY_OPTIONS, openOwnAi, parseBackup, serverAddress, SYNC_TEXT } from "@lingos/core";
 import { router } from "expo-router";
 import { useState } from "react";
 import { Linking, View } from "react-native";
@@ -109,7 +109,7 @@ function Server() {
 export default function Settings() {
   const s = useStore();
   const { connect, setMyAi } = useApp();
-  const { client, status } = useSync();
+  const { client, status, now } = useSync();
   const synced = status?.connection === "connected";
   const { job, error, run } = useJob();
   const [msg, setMsg] = useState("");
@@ -126,7 +126,7 @@ export default function Settings() {
         <Problem>{error}</Problem>
       </>
     ) : undefined}>
-      <View><H1>تنظیمات و داده</H1><Lead>{synced ? SYNC_TEXT.intro : "کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط روی همین گوشی‌اند."} متن، عکس یا صدا فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.</Lead></View>
+      <View><H1>تنظیمات و داده</H1><Lead>{synced ? SYNC_TEXT.lead : "کارت‌ها، جواب‌ها و گفت‌وگوهایت فقط روی همین گوشی‌اند. متن، عکس یا صدا فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی."}</Lead></View>
       <Card>
         <H2>اندازهٔ هر روز</H2>
         <Pick label="چند واژه و کارت تازه در روز؟" value={getPerDay(s)} options={NEW_PER_DAY_OPTIONS.map((v) => ({ v, t: fa(v) }))}
@@ -154,13 +154,19 @@ export default function Settings() {
             const dump = parseBackup(text);
             const c = countRows(dump);
             // Read again and not from the screen: replacing everything on a connected phone would change every device.
-            const before = await safely(() => client.status());
-            if (before.connection === "connected") {
-              if (before.question) throw new Error(SYNC_TEXT.backup.question);
-              if (!(await ask(SYNC_TEXT.backup.title, SYNC_TEXT.backup.text, SYNC_TEXT.backup.yes, false))) return;
-              const question = await safely(() => client.addBackup(dump), { no_network: SYNC_TEXT.backup.noNetwork });
-              if (question) throw new Error(SYNC_TEXT.backup.question);
-              setMsg(SYNC_TEXT.backup.done);
+            const t = SYNC_TEXT.backup, q = SYNC_TEXT.question;
+            if ((await safely(() => client.status())).connection === "connected") {
+              if (!(await ask(t.title, t.text, t.yes, false))) return;
+              const add = (answer?: Answer) => safely(() => client.addBackup(dump, answer), { no_network: t.noNetwork, server_busy: t.noNetwork, daily_limit: t.noNetwork });
+              // Things are gone here. The file is only in when no question comes back.
+              for (let question = await add(); question;) {
+                const lines = missingLines(question).join("\n");
+                const choice = (await ask(t.askTitle, `${t.askText}\n${lines}`, q.restore, false)) ? "restore" : (await ask(q.askTitle, `${lines}\n${q.removeHelp}`, q.askYes)) ? "delete" : undefined;
+                if (!choice) return setMsg(t.cancelled);
+                question = await add({ question, choice });
+              }
+              setMsg(t.done);
+              void now();
               return;
             }
             if (!(await ask("همهٔ دادهٔ فعلی جایگزین شود؟",

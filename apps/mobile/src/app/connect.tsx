@@ -1,4 +1,4 @@
-import { codeProblem, readCode, readLink, readServer, SYNC_TEXT, syncProblem } from "@lingos/core";
+import { askConnect, codeProblem, readCode, readLink, readServer, SYNC_TEXT, syncProblem } from "@lingos/core";
 import Constants from "expo-constants";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -37,7 +37,13 @@ export default function Connect() {
     const read = pasted?.ok ? pasted : readCode(way === "code" ? "connect_full" : way === "first" ? "setup" : "recovery", code);
     if (!read.ok) throw new Error(codeProblem(read));
     setAddress(server);
-    if (!(await ask(X.askTitle, `${server}\n\n${X.askText}`, X.askYes, false))) return;
+    if (!(await ask(X.askTitle, askConnect(server), X.askYes, false))) return;
+    // First what the server says about itself: a code never goes to something that is not a LingOS server.
+    const { state } = await safely(() => client.look(server), { server_busy: X.noServer });
+    if (state === "no_code") throw new Error(X.noSetupCode);
+    if (state === "new" && way !== "first") throw new Error(X.notSetUp);
+    // An unfinished claim may have arrived. Then the server is ready, and the same step again finishes it.
+    if (state === "ready" && way === "first" && !unfinished) throw new Error(syncProblem("already_set_up"));
     const me = thisDevice(name), typed = read.code.text;
     await safely(() => (way === "code" ? client.connect(server, typed, me) : way === "first" ? client.claim(server, typed, me) : client.recover(server, typed, me)));
     setCode("");
