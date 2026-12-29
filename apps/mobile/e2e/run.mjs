@@ -642,6 +642,75 @@ try {
     await cx.close();
   }
 
+  // ---------- Another type while writing: each side keeps its own text, pictures and sounds ----------
+  {
+    const cx = await br.newContext({ viewport: { width: 390, height: 844 } });
+    cx.setDefaultTimeout(8000);
+    const t = await cx.newPage();
+    t.on("pageerror", (e) => errs.push(`${t.url()} ${e.message}`));
+    const [EN, FA, FRONT, BACK] = ["واژه یا عبارت انگلیسی", "معنی فارسی، با ویرگول جدا کن", "روی کارت", "پشت کارت"];
+    const field = (l) => t.getByLabel(l, { exact: true }).filter({ visible: true }).first();
+    const tap = (name) => t.getByRole("button", { name, exact: true }).filter({ visible: true }).first().click();
+    const shows = async (l) => (await field(l).innerText()).trim();
+    const type = async (to) => {
+      await tap(/^نوع: /);
+      await t.getByRole("radio", { name: to, exact: true }).click();
+      await t.getByRole("radio").first().waitFor({ state: "detached" });
+    };
+    const add = async (l, text) => { await field(l).click(); await t.keyboard.press("End"); await t.keyboard.type(text); };
+    const attach = async (l) => {
+      await field(l).click();
+      for (const [name, file] of [["افزودن تصویر", path.join(import.meta.dirname, "../assets/icon.png")], ["افزودن فایل صدا", { name: "a.wav", mimeType: "audio/wav", buffer: wav() }]]) {
+        const n = await t.getByRole("button", { name: /^برداشتن/ }).count();
+        const pick = t.waitForEvent("filechooser");
+        await tap(name);
+        await (await pick).setFiles(file);
+        await t.waitForFunction((n) => document.querySelectorAll("[aria-label^='برداشتن']").length > n, n);
+      }
+    };
+    const cards = () => t.evaluate(() => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).map((c) => JSON.parse(c)));
+    const saved = async (back) => {
+      await t.waitForFunction((b) => Object.values(JSON.parse(localStorage.getItem("lingos-mobile")).cards).some((c) => JSON.parse(c).back === b), back);
+      return (await cards()).find((c) => c.back === back);
+    };
+    const sides = (c) => c.media.map((m) => `${m.side} ${m.kind ?? "picture"}`).sort().join();
+    const BOTH = "back audio,back picture,front audio,front picture";
+
+    await t.goto(`${M}/add-word`);
+    await field(EN).fill("workaround");
+    await field(FA).fill("راه‌حل موقت");
+    await tap("تصویر، صدا و بیشتر");
+    await attach(EN);
+    await attach(FA);
+    await type("ساده");
+    ok("word to plain card: each side shows its own text", (await shows(FRONT)) === "راه‌حل موقت" && (await shows(BACK)) === "workaround");
+    await type("جای خالی");
+    ok("the sentence with a blank shows the front", (await shows("جمله")) === "راه‌حل موقت");
+    await type("ساده");
+    await add(BACK, "s");
+    await tap("افزودن کارت");
+    const plain = await saved("workarounds");
+    ok("word to plain card: nothing is swapped or lost", plain.front === "راه‌حل موقت" && sides(plain) === BOTH);
+
+    await field(FRONT).fill("مهلت");
+    await field(BACK).fill("deadline");
+    await attach(FRONT);
+    await attach(BACK);
+    await type("واژه");
+    ok("plain card to word: each side shows its own text", (await shows(EN)) === "deadline" && (await shows(FA)) === "مهلت");
+    await add(FA, "ها");
+    await tap("افزودن واژه");
+    const word = await saved("deadline");
+    ok("plain card to word: nothing is swapped or lost", word.front === "مهلتها" && word.source === "word" && sides(word) === BOTH);
+
+    await t.goto(`${M}/card?id=${plain.id}`);
+    await add(BACK, "!");
+    await tap("ذخیرهٔ تغییر");
+    const edited = await saved("workarounds!");
+    ok("editing a card keeps both sides", edited.id === plain.id && edited.front === plain.front && sides(edited) === BOTH);
+    await cx.close();
+  }
+
   // ---------- The learner's own AI key, with no server ----------
   {
     const OWN = "sk-own-key-0123456789";
