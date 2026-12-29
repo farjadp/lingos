@@ -2,6 +2,7 @@
 // AI key, and a new version over an old offline copy.
 // Run `npm run build:static` first. Usage: node e2e/static.mjs [--shots=folder] [--base=http://localhost:8787]
 // With --base, the first part runs against that host (for example a local Worker) and the parts that change files are skipped.
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -31,8 +32,8 @@ const until = async (f) => {
   return false;
 };
 
-/** The next version, as a host gets it: new names, and the old files are gone. */
-function nextVersion(from, n) {
+/** The next version, as a host gets it: new names, and the old files are gone. `crash` stops the app before its first screen. */
+function nextVersion(from, n, { urgent = false, crash = false } = {}) {
   const dir = path.join(tmp, `v${n}`);
   cpSync(from, dir, { recursive: true });
   const old = /assets\/(index-[\w-]+)\.js/.exec(readFileSync(path.join(dir, "index.html"), "utf8"))[1];
@@ -41,7 +42,11 @@ function nextVersion(from, n) {
   writeFileSync(main, `${readFileSync(main, "utf8")}\ndocument.documentElement.dataset.version="${n}";\n`);
   const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   for (const f of walk(dir).filter((f) => /\.html$|sw\.js$/.test(f)))
-    writeFileSync(f, readFileSync(f, "utf8").replaceAll(`${old}.js`, `index-v${n}.js`).replace(/VERSION = "\w+"/, `VERSION = "test${n}"`));
+    writeFileSync(f, readFileSync(f, "utf8").replaceAll(`${old}.js`, `index-v${n}.js`).replace(/VERSION = "\w+"/, `VERSION = "test${n}"`).replace(/URGENT = \w+/, `URGENT = ${urgent}`));
+  if (crash) {
+    const app = path.join(dir, "assets", readdirSync(path.join(dir, "assets")).find((f) => /^main-.*\.js$/.test(f)));
+    writeFileSync(app, `throw new Error("broken on purpose");${readFileSync(app, "utf8")}`);
+  }
   return dir;
 }
 
@@ -91,8 +96,19 @@ try {
   /* Every screen, without a connection */
   const ctx = await newContext();
   const p = await ctx.newPage();
-  await p.goto(B);
+  const top = await p.goto(B);
   await heading(p).waitFor();
+  const policy = top.headers()["content-security-policy"] ?? "";
+  ok("the policy is strict", !/unsafe|\*|\bhttps?:(?!\/\/)/.test(policy.replace("style-src-attr 'unsafe-inline'", "")) && /default-src 'none'/.test(policy) && /script-src 'self';/.test(policy) && /frame-ancestors 'none'/.test(policy)
+    && /connect-src 'self' https:\/\/api\.openai\.com https:\/\/generativelanguage\.googleapis\.com https:\/\/api\.anthropic\.com;/.test(policy));
+  ok("the other protective headers are there", top.headers()["x-content-type-options"] === "nosniff" && top.headers()["x-frame-options"] === "DENY" && top.headers()["referrer-policy"] === "no-referrer");
+  const none = await ctx.request.get(`${B}/assets/none.js`);
+  ok("a missing file is a 404 that no browser keeps", none.status() === 404 && !/max-age=[1-9]|immutable/.test(none.headers()["cache-control"] ?? ""), `${none.status()} ${none.headers()["cache-control"]}`);
+  const lost = await newContext({ serviceWorkers: "block" });
+  const l = await lost.newPage();
+  const answer = await l.goto(`${B}/nothing-here`);
+  ok("an unknown address on the first visit is a 404 with a page that says so", answer.status() === 404 && await l.getByText("این صفحه پیدا نشد").waitFor({ timeout: 10_000 }).then(() => true, () => false), `${answer.status()}`);
+  await lost.close();
   ok("the app is saved for offline use after the first visit", await saved(p));
   const content = JSON.parse(await p.evaluate(() => fetch("/api/content").then((r) => r.text())));
   ok("the content file has situations and words", content.situation.length > 0 && content.word.length > 0);
@@ -125,7 +141,7 @@ try {
     ok(`offline ${s.split("?")[0]}: opens, is styled, and nothing goes sideways at 390px`, shown && styled && !missing && wide.rtl <= 0 && wide.ltr <= 0, JSON.stringify({ shown, styled, missing, wide }));
   }
   await go("/nothing-here");
-  ok("an unknown address says so", await p.getByText("این صفحه پیدا نشد").isVisible());
+  ok("an unknown address says so", await p.getByText("این صفحه پیدا نشد").waitFor().then(() => true, () => false));
 
   /* Moving around */
   await go("/more");
@@ -231,11 +247,7 @@ try {
     const k = await newContext({ acceptDownloads: true });
     await k.addInitScript(() => { delete window.showSaveFilePicker; });
     const e = await k.newPage();
-    const top = await e.goto(`${B}/decks/card`);
-    const policy = top.headers()["content-security-policy"] ?? "";
-    ok("the policy is strict", !/unsafe|\*|\bhttps?:(?!\/\/)/.test(policy.replace("style-src-attr 'unsafe-inline'", "")) && /default-src 'none'/.test(policy) && /script-src 'self';/.test(policy) && /frame-ancestors 'none'/.test(policy)
-      && /connect-src 'self' https:\/\/api\.openai\.com https:\/\/generativelanguage\.googleapis\.com https:\/\/api\.anthropic\.com;/.test(policy));
-    ok("the other protective headers are there", top.headers()["x-content-type-options"] === "nosniff" && top.headers()["x-frame-options"] === "DENY" && top.headers()["referrer-policy"] === "no-referrer");
+    await e.goto(`${B}/decks/card`);
     await saved(e);
     await e.reload();
     const front = e.locator("#front");
@@ -396,6 +408,71 @@ try {
     ok("the button brings the new version at once", await until(async () => (await version(n).catch(() => "")) === "3"));
     ok("no error during updates", errs.length === 0, [...new Set(errs)].join("\n"));
     await u.close();
+
+    /* An urgent version, and versions that do not start */
+    const x = await newContext();
+    const one = await x.newPage();
+    await one.goto(B);
+    await saved(one);
+    await until(async () => (await db(one)).exercises.length > 0);
+    await db(one, SEED);
+    const two = await x.newPage();
+    await two.goto(`${B}/translate`);
+    await two.locator("textarea").first().fill("not saved");
+    const data = JSON.stringify(await db(one));
+    const isNow = (page, v) => until(async () => (await version(page).catch(() => "")) === v);
+    host.dir = nextVersion(host.dir, 4, { urgent: true });
+    await look(one);
+    ok("an urgent version starts at once in every open window", await isNow(one, "4") && await isNow(two, "4"));
+    await heading(two).waitFor();
+    ok("and the learner's data did not change", JSON.stringify(await db(two)) === data && (await two.evaluate(() => caches.keys())).join() === "lingos-test4");
+    await two.evaluate(() => { window.same = true; });
+    await two.waitForTimeout(1500);
+    ok("it loads the pages again only once", await two.evaluate(() => window.same === true));
+    await two.close();
+
+    const good = host.dir;
+    const sorry = one.getByText("مشکلی پیش آمد");
+    const reopen = async () => { await one.goto(B); await one.waitForTimeout(1000); };
+    const waits = () => until(() => one.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting).catch(() => false));
+    host.dir = nextVersion(good, 5, { crash: true });
+    await look(one);
+    await waits();
+    await reopen();
+    ok("a version that does not start says so", await sorry.waitFor().then(() => true, () => false));
+    host.dir = nextVersion(good, 6);
+    await reopen();
+    await waits();
+    await one.getByRole("button", { name: "باز کردن دوباره" }).click();
+    ok("an ordinary version replaces one that does not start", await isNow(one, "6") && await heading(one).waitFor().then(() => true, () => false) && !(await sorry.isVisible()));
+    host.dir = nextVersion(good, 7, { crash: true });
+    await look(one);
+    await waits();
+    await reopen();
+    await sorry.waitFor();
+    host.dir = nextVersion(good, 8, { urgent: true });
+    await one.goto(B);
+    ok("an urgent version replaces it with no press at all", await isNow(one, "8") && await heading(one).waitFor().then(() => true, () => false) && !(await sorry.isVisible()));
+    ok("after all of that, the learner's data did not change", JSON.stringify(await db(one)) === data);
+    await x.close();
+
+    // A browser with no saved copy asks in the middle of an update, and again after it.
+    const y = await newContext({ serviceWorkers: "block" });
+    const mid = await y.newPage();
+    host.missing = /^\/assets\//;
+    await mid.goto(B);
+    await mid.waitForTimeout(500);
+    host.missing = null;
+    await mid.goto(B);
+    ok("a file that was missing during an update is asked for again", await heading(mid).waitFor({ timeout: 10_000 }).then(() => true, () => false));
+    await y.close();
+
+    // The real switch of the build.
+    const urgentOut = path.join(tmp, "urgent");
+    execFileSync("npm", ["run", "build:static"], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, LINGOS_URGENT: "1", LINGOS_STATIC_OUT: urgentOut }, stdio: "ignore", timeout: 100_000 });
+    const [plain, quick] = [OUT, urgentOut].map((d) => readFileSync(path.join(d, "sw.js"), "utf8"));
+    const number = (t) => /VERSION = "(\w+)"/.exec(t)[1];
+    ok("a build is urgent only when asked, and then has its own version number", plain.includes("URGENT = false;") && quick.includes("URGENT = true;") && number(plain) !== number(quick));
   }
 
   /* What the Dock and the phone's home screen read */
