@@ -22,7 +22,7 @@ const client = new SyncClient({ db, secrets, crypto, network, now, app, wordsDec
 6. **`alone`** (web): `(work) => navigator.locks.request("lingos-sync", work)`. Two windows must not sync at once.
 7. **The app's own functions that touch everything:**
    - "Delete everything" calls `await client.disconnect()` first, or it asks whether to delete on all devices. The book holds learner text.
-   - Restoring a backup while connected calls `addBackup(dump)`. A real replace first says that it changes every device and saves a file of the current state.
+   - Restoring a backup while connected calls `addBackup(dump)`. No answer means that it is joined. An error means that it is not. A question means that it is not joined yet: ask, then `addBackup(dump, { question, choice })` with the same file. A real replace first says that it changes every device and saves a file of the current state.
 8. **When to sync**: call `client.sync()` when the app opens, when it comes back to the front, when the network returns, and about 30 seconds after the last change. Without a connection it does nothing. After `server_busy` or `no_network`, wait longer each time.
 9. **Screens**, from `status` (below).
 
@@ -35,7 +35,7 @@ Each app needs one test of its own: connect, make a backup file, and search it f
 | Field | Screen |
 | --- | --- |
 | `connection` | `none`: offer to connect. `removed`: say that everything is still here, and offer to connect again |
-| `unfinished` | the answer got lost: do the same step again with the same input |
+| `unfinished` | the answer got lost. `claim`: do it again with the same input. `restart`: `sync` finds out whether it had worked, but never sends it again. While this stays, offer the button again and call `restart()` first without `true` |
 | `syncing`, `lastSynced`, `waiting` | the quiet line in settings |
 | `problem` | `no_network`, `server_busy` and `daily_limit` pass by themselves. `update_app`: ask for an update. `server_full`: see `storage` |
 | `question` | things are gone here. Ask "bring back" or "delete everywhere", then `answer({ question, choice })`. Until then nothing travels |
@@ -60,6 +60,8 @@ Nothing leaves the device before a person presses `claim`, `connect` or `recover
 - Files on the server that no card uses any more stay there until a restart.
 - When a file on the server is damaged after it was sent, only a restart sends it again. Devices without it try again once a day.
 - A lost answer to `connect` or `recover` leaves an unused row in the list of devices. A new code is needed for `connect`.
+- `disconnect` while a restart is unfinished forgets its keys. When that restart had worked, the way back is `empty` with the setup code.
+- When a backup file is not joined, its pictures and sounds may already be saved on this device.
 - Two copies of one phone with the same token look like one device in the list. Their changes are kept apart.
 - Work that was done after `disconnect` counts as older than the server's when both changed the same thing. The text that lost is in `conflicts`.
 - Tidying looks only at the first 200 packages.

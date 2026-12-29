@@ -27,8 +27,8 @@ class App {
   files = new Map<string, string>();
   /** Everything that left this device. */
   sent: { method: string; url: string; headers: Record<string, string>; body: Uint8Array }[] = [];
-  /** `before`: the request never arrives. `after`: the answer gets lost. */
-  cut: (method: string, path: string) => "before" | "after" | undefined = () => undefined;
+  /** `before`: the request never arrives. `after`: the answer gets lost. `twice`: it arrives twice, and the second answer counts. */
+  cut: (method: string, path: string) => "before" | "after" | "twice" | undefined = () => undefined;
   /** Runs before a request leaves. */
   meanwhile?: (method: string, path: string) => Promise<void>;
   seen: SyncStatus[] = [];
@@ -46,6 +46,7 @@ class App {
         await this.meanwhile?.(r.method, path);
         if (how === "before") throw new Error("cut");
         this.sent.push({ ...r, body: r.body ?? new Uint8Array() });
+        if (how === "twice") await network(r);
         const got = await network(r);
         if (how === "after") throw new Error("cut");
         return got;
@@ -319,19 +320,80 @@ describe("removing, restarting, recovering", () => {
     expect([fresh.cards(), fresh.files.get(file)]).toEqual([a.cards(), picture(5)]);
   });
 
-  it("sends the restart again when the first request never arrived", async () => {
-    const { apps: [a] } = await family(1);
+  it("a restart that never arrived deletes nothing later, and only the button sends it again", async () => {
+    const { s, at, apps: [a, b] } = await family(2), extension = await words(s, a), key = JSON.parse(a.secret!).on.key as string;
     a.d.card("d", "one");
+    await settle(a, b);
+    a.cut = (_, p) => (p === "/restart" ? "before" : undefined);
+    expect(await refused(a.client.restart())).toBe("no_network");
+    a.cut = () => undefined;
+    const next = JSON.parse(a.secret!).next.key as string;
+    // Newer work of the others.
+    b.d.card("d", "two");
+    await b.settle();
+    await extension.add("reluctantly");
+    // A button shows no other work, so it must not restart either.
+    expect(await a.client.devices()).toHaveLength(3);
+    expect(await a.client.restart()).toMatchObject({ safe: false });
+    await a.settle();
+    expect(await a.client.status()).toMatchObject({ connection: "connected", unfinished: "restart" });
+    await settle(b, a);
+    for (const x of [a, b]) expect(x.d.list<Card>("cards").map((c) => c.back || c.front).sort()).toHaveLength(3);
+    expect(a.sent.filter((r) => r.url.endsWith("/restart"))).toHaveLength(0);
+    expect(JSON.parse(a.secret!)).toMatchObject({ on: { key }, next: { key: next } });
+
+    expect(await a.client.restart()).toBeUndefined();
+    await a.settle();
+    expect(JSON.parse(a.secret!).on.key).toBe(next);
+    expect(await a.client.status()).not.toHaveProperty("unfinished");
+    expect(await b.client.sync()).toMatchObject({ connection: "removed" });
+    const fresh = new App();
+    await fresh.client.recover(at, (await a.client.recoveryCode())!, fresh.me);
+    await fresh.settle();
+    expect(fresh.cards()).toEqual(a.cards());
+  });
+
+  it("keeps the new keys when a restart or a claim arrives twice, or late", async () => {
+    const { code, at } = await server(), a = new App();
+    a.cut = (_, p) => (p === "/claim" || p === "/restart" ? "twice" : undefined);
+    await a.client.claim(at, code, a.me);
+    expect(await a.client.devices()).toHaveLength(1);
+    a.d.card("d", "one");
+    await a.settle();
+    expect(await a.client.restart()).toBeUndefined();
+    await a.settle();
+    expect(await a.client.devices()).toHaveLength(1);
+
+    // It arrives in the middle of the next sync, after that had asked for it.
     await a.settle();
     a.cut = (_, p) => (p === "/restart" ? "before" : undefined);
     expect(await refused(a.client.restart())).toBe("no_network");
     a.cut = () => undefined;
-    expect(await a.client.restart()).toBeUndefined();
+    const { on, next: { vaultId, recoveryProof, recoveryBody } } = JSON.parse(a.secret!);
+    a.meanwhile = async (_, p) => {
+      if (p !== "/words") return;
+      a.meanwhile = undefined;
+      expect((await running.at(-1)!.ask("/restart", { method: "POST", token: on.token, vault: on.vaultId, json: { vaultId, recoveryProof, recoveryBody } })).status).toBe(200);
+    };
     await a.settle();
+    expect(JSON.parse(a.secret!).on.vaultId).toBe(vaultId);
+
     const fresh = new App();
-    await fresh.client.recover(JSON.parse(a.secret!).server, (await a.client.recoveryCode())!, fresh.me);
+    await fresh.client.recover(at, (await a.client.recoveryCode())!, fresh.me);
     await fresh.settle();
     expect(fresh.cards()).toEqual(["one"]);
+  });
+
+  it("keeps the new keys while nobody can say whether the restart worked", async () => {
+    const { apps: [a] } = await family(1);
+    a.d.card("d", "one");
+    await a.settle();
+    a.cut = (_, p) => (p === "/restart" ? "after" : p === "/recover" ? "before" : undefined);
+    expect(await refused(a.client.restart())).toBe("no_network");
+    for (let i = 0; i < 2; i++) expect(await a.client.sync()).toMatchObject({ problem: "no_network", connection: "connected", unfinished: "restart" });
+    a.cut = () => undefined;
+    await a.settle();
+    expect(await a.client.devices()).toHaveLength(1);
   });
 
   it("after the server was emptied, claims it again and sends everything", async () => {
@@ -481,27 +543,90 @@ it("on a nearly full server cards still travel, and on a full one work stays her
   expect(c.cards()).toEqual(["one"]);
 });
 
-it("joins a backup file with a connected device", async () => {
-  const { apps: [a, b] } = await family(2), old = new App();
-  const media = withPicture(old, "from the file", picture(9));
-  a.d.card("d", "here");
-  await settle(a, b);
-  await a.client.addBackup({ format: "lingos-backup", version: 4, exportedAt: "", data: { ...clone(old.d.rows), media: [{ id: media, data: old.files.get(media)! } satisfies Media] as never } });
-  await settle(a, b);
-  expect([b.cards(), b.files.get(media)]).toEqual([["from the file", "here"], picture(9)]);
+describe("joining a backup file", () => {
+  const backup = () => {
+    const old = new App(), media = withPicture(old, "from the file", picture(9));
+    return { media, dump: { format: "lingos-backup" as const, version: 4, exportedAt: "", data: { ...clone(old.d.rows), media: [{ id: media, data: old.files.get(media)! } satisfies Media] as never } } };
+  };
+
+  it("brings it to every device, also when only the sending fails", async () => {
+    const { apps: [a, b] } = await family(2), { media, dump } = backup();
+    a.d.card("d", "here");
+    await settle(a, b);
+    a.cut = (m) => (m === "PUT" ? "before" : undefined);
+    expect(await a.client.addBackup(dump)).toBeUndefined();
+    expect(await a.client.status()).toMatchObject({ problem: "no_network" });
+    expect(a.cards()).toEqual(["from the file", "here"]);
+    a.cut = () => undefined;
+    await settle(a, b);
+    expect([b.cards(), b.files.get(media)]).toEqual([["from the file", "here"], picture(9)]);
+  });
+
+  it("says so when it was not joined", async () => {
+    const { dump } = backup(), alone = new App(), { apps: [a] } = await family(1), real = globalThis.fetch;
+    expect(await refused(alone.client.addBackup(dump))).toBe("not_connected");
+    a.cut = () => "before";
+    expect(await refused(a.client.addBackup(dump))).toBe("no_network");
+    a.cut = () => undefined;
+    try {
+      globalThis.fetch = async () => Response.json({ error: "daily_limit" }, { status: 429 });
+      for (let i = 0; i < 2; i++) expect(await refused(a.client.addBackup(dump))).toBe("daily_limit");
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect([alone.cards(), a.cards()]).toEqual([[], []]);
+  });
+
+  it("gives the question back, and joins it with the answer", async () => {
+    for (const choice of ["restore", "delete"] as const) {
+      const { apps: [a] } = await family(1), { dump } = backup();
+      for (let i = 0; i < 8; i++) a.d.card("d", `card ${i}`);
+      await a.settle();
+      a.d.rows = {};
+      const question = (await a.client.addBackup(dump))!;
+      expect(question.cards).toEqual({ gone: 8, of: 8 });
+      expect(a.cards()).toEqual([]);
+      expect(await a.client.addBackup(dump, { question: { cards: { gone: 1, of: 8 } }, choice })).toEqual(question);
+      expect(await a.client.addBackup(dump, { question, choice })).toBeUndefined();
+      expect(a.cards()).toHaveLength(choice === "restore" ? 9 : 1);
+      expect(a.cards()).toContain("from the file");
+    }
+  });
 });
 
-it("makes one card from a word of the extension, and never brings back a deleted one", async () => {
-  const { s, apps: [a, b] } = await family(2), { code } = await a.client.invite("words"), read = readCode("connect_words", code);
+/** The extension, connected by `a`. */
+async function words(s: Server, a: App) {
+  const { code } = await a.client.invite("words"), read = readCode("connect_words", code);
   if (!read.ok) throw new Error("code");
   const e = (await s.ask("/connect", { method: "POST", json: { inviteId: await inviteId(crypto, read.code), device: { name: "Chrome", kind: "extension" } } })).json as { token: string; vaultId: string; body: string };
   const key = await openInvite(crypto, read.code, e.vaultId, e.body);
   const add = async (headword: string, id = newId(crypto)) => {
     const word: NewWord = { headword, fa: "معنی", addedAt: "2026-12-28T10:00:00.000Z" };
-    await s.ask("/words", { method: "POST", token: e.token, json: { id, body: await lockWord(crypto, key, e.vaultId, id, word) } });
+    expect((await s.ask("/words", { method: "POST", token: e.token, json: { id, body: await lockWord(crypto, key, e.vaultId, id, word) } })).result).toBe("ok");
     return id;
   };
   const waiting = async () => ((await s.ask("/words", { token: JSON.parse(a.secret!).on.token, vault: e.vaultId })).json as { items: unknown[] }).items.length;
+  return { add, waiting };
+}
+
+it("keeps a word on a full server until its card is there", async () => {
+  const { s, apps: [a, b] } = await family(2, { MAX_BYTES: "4000000" }), { add, waiting } = await words(s, a), { on } = JSON.parse(a.secret!);
+  await add("reluctantly");
+  const junk = async (id: string, size: number, replaces = "") =>
+    (await s.ask(`/packages/${id}${replaces}`, { method: "PUT", token: on.token, vault: on.vaultId, body: new Uint8Array(size).fill(1) })).result;
+  let n = 0;
+  while ((await junk(`junk${n}`, 500_000)) === "ok") n++;
+  expect(n).toBeGreaterThan(0);
+  expect(await a.client.sync()).toMatchObject({ problem: "server_full", storage: "full" });
+  expect([a.d.list("cards").length, await waiting()]).toEqual([1, 1]);
+  const { items } = (await s.ask("/packages", { token: on.token, vault: on.vaultId })).json as { items: { seq: number }[] };
+  expect(await junk("small", 100, `?replaces=${items.map((p) => p.seq).join()}`)).toBe("ok");
+  await settle(a, b);
+  expect([b.d.list("cards").length, await waiting()]).toEqual([1, 0]);
+});
+
+it("makes one card from a word of the extension, and never brings back a deleted one", async () => {
+  const { s, apps: [a, b] } = await family(2), { add, waiting } = await words(s, a);
   const id = await add("reluctantly");
   // The package with the card does not arrive, so the word stays on the server.
   a.cut = (m, p) => (m === "PUT" && p.startsWith("/packages/") ? "before" : undefined);
