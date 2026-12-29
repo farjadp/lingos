@@ -71,7 +71,10 @@ export const ROUTES = [
    *
    * 1. `/recover` with the new code. If it works, the restart had worked. Then remove the row of the device this one was
    *    before, which nobody can use any more.
-   * 2. Only when that says `not_allowed`: `/restart` again, with the old token and the same saved `newVault`.
+   * 2. Only when that says `not_allowed`: it had not worked, or not yet. Keep the saved `newVault`, and go on with the old
+   *    token. `/restart` again, with the same `newVault`, only when the person asks for it and after a new look at
+   *    `lostByRestart`: other devices may have sent newer work.
+   * 3. When the old token gets `not_connected` later, begin again at 1. The request may have arrived late, or twice.
    *
    * With any other answer, wait and begin again at 1. Never delete the saved key before one of the two has worked: the
    * server may already belong to it.

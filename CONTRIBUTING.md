@@ -70,7 +70,7 @@ The mobile test runs the app's screens in a browser. It does not replace a test 
 
 For a change in `apps/web/src/server`, run the server tests on a real PostgreSQL too, with the address of an empty test database in `TEST_DATABASE_URL`.
 
-For a change in `apps/server` or `packages/core/src/sync-box`, run `npm run test:worker -w apps/server`. It needs Node.js 22.19 or newer. CI runs it too.
+For a change in `apps/server`, `packages/core/src/sync-box` or `packages/core/src/sync-client`, run `npm run test:worker -w apps/server`. It needs Node.js 22.19 or newer. CI runs it too.
 
 ## Rules that must stay true
 

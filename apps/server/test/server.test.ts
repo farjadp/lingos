@@ -5,7 +5,7 @@ import {
   prepareFile, recoveryProof, ROUTES, storedHash, type Bytes,
 } from "@lingos/core/src/sync-box";
 import { VECTORS } from "@lingos/core/src/sync-box/vectors";
-import { claim, claimBody, connect, crypto, invite, lockAll, patient, phone, send, setup, start, type Owner, type Server } from "./server";
+import { claim, claimBody, connect, crypto, forms, invite, lockAll, patient, phone, send, setup, start, type Owner, type Server } from "./server";
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
 const running: Server[] = [];
@@ -570,15 +570,3 @@ it("the search above finds a secret in every form and at every place", () => {
     }
   }
 });
-
-/** The text or bytes themselves, and as hex and base64 at each of the three positions base64 can start at. */
-function forms(secret: string | Uint8Array): [string, Buffer][] {
-  const raw = Buffer.from(secret as never), all: [string, Buffer][] = [["plain", raw], ["hex", Buffer.from(raw.toString("hex"))], ["HEX", Buffer.from(raw.toString("hex").toUpperCase())]];
-  if (typeof secret === "string" && /^[A-Za-z0-9_-]{43}$/.test(secret)) all.push(["its bytes", Buffer.from(secret, "base64url")]);
-  for (const kind of ["base64", "base64url"] as const)
-    for (const shift of [0, 1, 2]) {
-      const text = Buffer.concat([Buffer.alloc(shift), raw]).toString(kind).replace(/=+$/, "");
-      all.push([`${kind} ${shift}`, Buffer.from(text.slice(shift ? shift + 1 : 0, raw.length % 3 || shift ? -1 : undefined))]);
-    }
-  return all;
-}
