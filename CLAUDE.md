@@ -11,15 +11,16 @@ A personal project: nothing is sold. One server has one owner, who sets it up. T
 
 ## Commands
 
-- `npm run dev`, `npm run build`, `npm start`: web and admin
+- `npm run dev`, `npm run build:server`, `npm start`: web and admin
+- `npm run build`: the learner app as plain files, in `apps/web/build/out`
 - `docker compose up -d --build`: the same server with PostgreSQL
 - `npm run mobile`: Expo
 - `npm run lint`, `npm run typecheck`, `npm test`
-- `npm run e2e -w apps/web`: browser test. Build first.
+- `npm run e2e -w apps/web`: browser test. Run `npm run build:server` first.
 - `npm run bundle -w apps/mobile`, then `npm run e2e -w apps/mobile`: mobile screens in a browser, against the real server. Not a phone test.
 - `npm run site`: the website with privacy and support, in `apps/site/out`. Needs `LINGOS_CONTACT_EMAIL`. Then `npm run preview -w apps/site` shows it. While editing: `npm run dev -w apps/site`.
-- `npm run e2e -w apps/site`: browser test of the website. Run `npm run build` and `npm run pages` first.
-- `npm run pages`: privacy and support as plain files for a public host. Build first. Steps in `store/ios/README.md`.
+- `npm run e2e -w apps/site`: browser test of the website. Run `npm run build:server` and `npm run pages` first.
+- `npm run pages`: privacy and support as plain files for a public host. Run `npm run build:server` first. Steps in `store/ios/README.md`.
 - `npm run admin:password`: set the admin password
 
 ## Rules
