@@ -2,7 +2,7 @@ import { aiConsent, aiServiceFor, allWords, askOwnAi, callAi, emptyBundle, NO_VO
   type AiReply, type AiRequest, type AiService, type AiTask, type ContentBundle, type Published } from "@lingos/core";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { applyContent, startContent } from "./data";
-import { ask, savedAi, savedConnection, type Connection, type MyAi } from "./device";
+import { ask, savedAi, savedConnection, syncSecrets, type Connection, type MyAi } from "./device";
 import { openDriver } from "./driver";
 import { Store } from "./store";
 
@@ -61,7 +61,7 @@ export function AppProvider({ children, loading, failed }: { children: ReactNode
       if (!s.get("cache", "content")) {
         // First start. An iPhone keeps saved keys after the app is deleted, so old ones are removed here.
         // The app must open even when the secure storage does not answer.
-        await Promise.allSettled([savedConnection.save(null), savedAi.save(null)]);
+        await Promise.allSettled([savedConnection.save(null), savedAi.save(null), syncSecrets.clear()]);
       }
       await startContent(s);
       const c = await savedConnection.load();

@@ -4,6 +4,7 @@ import { BookOpen, Ellipsis, House, Layers, MessagesSquare, PencilLine, type Luc
 import { Link, usePathname } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { startContent } from "@/lib/content";
+import { startSync } from "@/lib/sync";
 import "@/lib/wiped";
 import Question from "./Question";
 
@@ -23,7 +24,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     startContent()
-      .then(() => setReady(true))
+      .then(() => { setReady(true); startSync(); })
       .catch(() => setFailed(true));
   }, []);
 

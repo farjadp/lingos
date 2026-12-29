@@ -10,6 +10,7 @@ import * as Splash from "expo-splash-screen";
 import { useEffect } from "react";
 import { Platform, View } from "react-native";
 import { AppProvider } from "@/lib/app";
+import { SyncProvider } from "@/lib/sync";
 import { C, H1, T } from "@/ui";
 
 Splash.preventAutoHideAsync().catch(() => {});
@@ -39,7 +40,9 @@ export default function Layout() {
       </View>
     }>
       <Hide />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.paper } }} />
+      <SyncProvider>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.paper } }} />
+      </SyncProvider>
     </AppProvider>
   );
 }
