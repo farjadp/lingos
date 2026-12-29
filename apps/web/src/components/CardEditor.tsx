@@ -20,6 +20,7 @@ import { changeCard, ensureDeck, saveCards } from "@/lib/cards";
 import { useContent } from "@/lib/content";
 import { db } from "@/lib/db";
 import { shrink } from "@/lib/image";
+import { useUnsaved } from "@/lib/unsaved";
 import { canRecord, canVoice, dataUrl, useRecorder, useVoice } from "@/lib/voice";
 import { addMyWords, getMyWord, saveMyWord } from "@/lib/words";
 
@@ -125,6 +126,7 @@ function Editor({ card, mine, pictures: had, decks, deck, forWord, start }: Star
   const at: Name = cloze ? "front" : active;
   const addSound = (data: string) => setPictures((l) => [...l, { id: uid(), data, side: at, kind: "audio" }]);
   const recorder = useRecorder(addSound);
+  useUnsaved(pictures.map((p) => p.id).join() !== had.map((p) => p.id).join());
 
   const all = useLiveQuery(() => db.cards.toArray(), []) ?? [];
   const known = cardTags(all).slice(0, 8);

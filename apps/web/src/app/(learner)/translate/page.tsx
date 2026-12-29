@@ -9,6 +9,7 @@ import WordTabs from "@/components/WordTabs";
 import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { useContent } from "@/lib/content";
+import { useUnsaved } from "@/lib/unsaved";
 import VoiceInput from "@/components/VoiceInput";
 
 type Variant = Pick<IntentContent["variants"][number], "audience" | "en" | "fa" | "why"> & { tone?: string; note?: string };
@@ -43,6 +44,7 @@ function Translate() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const local = findIntent(intent, text);
+  useUnsaved(busy || !!r);
 
   async function send() {
     setBusy(true);

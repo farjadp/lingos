@@ -65,14 +65,15 @@ export async function startServer(port) {
     mock.close();
     rmSync(tmp, { recursive: true, force: true });
   };
-  for (let i = 0; ; i++) {
+  const latest = Date.now() + 60_000;
+  for (;;) {
     // The port was taken: whatever answers there is not ours, and must not be tested or changed.
     if (server.exitCode !== null) {
       stop();
       throw new Error(`server stopped\n${log}`);
     }
-    if (log.includes("Ready") && await fetch(`http://localhost:${port}/api/content`).then((r) => r.ok, () => false)) break;
-    if (i > 100) {
+    if (log.includes("Ready") && await fetch(`http://localhost:${port}/api/content`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)) break;
+    if (Date.now() > latest) {
       stop();
       throw new Error(`server did not start\n${log}`);
     }

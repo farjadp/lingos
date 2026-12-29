@@ -25,6 +25,7 @@ export default function Settings() {
   }));
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [wipes, setWipes] = useState(0);
 
   if (!counts) return null;
 
@@ -76,15 +77,26 @@ export default function Settings() {
     }
   }
 
+  async function doShowHidden() {
+    setMsg("");
+    try {
+      await showHiddenAgain();
+      setMsg("محتوای آماده برگشت.");
+    } catch {
+      setMsg("محتوای آماده برنگشت و چیزی عوض نشد. دوباره امتحان کن.");
+    }
+  }
+
   async function doWipe() {
     setMsg("");
     const yes = await ask({
       title: "همه چیز از این مرورگر پاک شود؟", yes: "پاک کن", danger: true,
-      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
+      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. کلیدی که وارد کرده‌ای هم پاک می‌شود. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
     });
     if (!yes) return;
     try {
       await wipeAll();
+      setWipes((n) => n + 1);
       setMsg("همه چیز از این مرورگر پاک شد.");
     } catch {
       setMsg("پاک نشد. دوباره امتحان کن.");
@@ -140,16 +152,13 @@ export default function Settings() {
         </div>
       </section>
 
-      <AccessKey />
+      <AccessKey key={wipes} />
 
       {counts.hidden > 0 && (
         <section className="card">
           <h2>محتوای آماده</h2>
           <p className="muted">{fa(counts.hidden)} مورد آماده را حذف کرده‌ای و دیگر نمی‌آید.</p>
-          <button className="btn ghost" onClick={async () => {
-            await showHiddenAgain();
-            setMsg("محتوای آماده برگشت.");
-          }}>
+          <button className="btn ghost" onClick={doShowHidden}>
             آوردن دوباره
           </button>
         </section>

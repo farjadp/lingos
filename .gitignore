@@ -50,5 +50,8 @@ apps/mobile/ios/
 apps/mobile/android/
 !.env.example
 
+# The owner's published content, for the static build
+apps/web/static/content.json
+
 # Worktrees of parallel agents
 .claude/worktrees/

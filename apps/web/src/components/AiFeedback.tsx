@@ -3,6 +3,7 @@
 import { fa, type AiReply } from "@lingos/core";
 import { useState } from "react";
 import { ai, messageOf } from "@/lib/ai";
+import { useUnsaved } from "@/lib/unsaved";
 import En from "./En";
 
 /** Opens only after the first answer is saved. One point, on request. The learner still scores. */
@@ -11,6 +12,7 @@ export default function AiFeedback({ question, goal, answer, transfer, onUsed }:
 }) {
   const [r, setR] = useState<AiReply<"feedback"> | null>(null);
   const [state, setState] = useState<"" | "busy" | string>("");
+  useUnsaved(!!r || state === "busy");
 
   if (!r)
     return (
