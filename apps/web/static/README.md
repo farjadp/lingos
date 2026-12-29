@@ -2,7 +2,7 @@
 
 The same learner screens as the server version, without Next.js, a database or the admin panel. It works offline after the first visit and can be installed from the browser (on a Mac: Safari, File, Add to Dock).
 
-- `npm run build:static -w apps/web` writes `apps/web/build/out`.
+- `npm run build:static -w apps/web` writes `apps/web/build/out`, or the folder in `LINGOS_STATIC_OUT`. That folder must be empty or hold an earlier build.
 - `npm run e2e:static -w apps/web` tests it in a browser. Build first.
 - Host it at the root of an https address. `_headers` is for hosts that read it, such as Cloudflare. The content policy is also in the page itself.
 - Do not add a long cache rule for any file, `/assets/` too. Hosts put it on a "not found" as well, and a browser that asks during an update would remember that.
@@ -11,7 +11,9 @@ The same learner screens as the server version, without Next.js, a database or t
 
 ## Content
 
-Export the content in the admin panel, then run `node apps/web/static/content.mjs <exported file>`. It writes the published items to `static/content.json`, and the build puts them at `/api/content`, where the phone app reads them too. Without that file, the build uses the starter content of `packages/core`. Only commit content that may be public.
+Export the content in the admin panel, then run `node apps/web/static/content.mjs <exported file>`. It writes the published items to `static/content.json`, and the build puts them at `/api/content`, where the phone app reads them too. Without that file, the build uses the starter content of `packages/core`. Git ignores the file, because this repository is public.
+
+Before you move from the server to the static app, build it with your own `content.json`. If not, ready-made items that you have not used yet disappear, and come back only when the server is used again.
 
 ## What is different here
 
