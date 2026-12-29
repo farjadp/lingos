@@ -65,7 +65,7 @@ export const SYNC_TEXT = {
     writtenTitle: "کد را نوشتی؟",
     writtenText: "بعد از این، کد دیگر نشان داده نمی‌شود. اگر گمش کنی، می‌توانی کد تازه بسازی.",
     writtenYes: "بله، نوشتم",
-    makeNew: "ساختن کد تازه",
+    makeNew: "ساختن کد بازیابی تازه",
     makeNewTitle: "کد بازیابی تازه بسازی؟",
     makeNewText: "کد قبلی دیگر کار نمی‌کند. کد تازه را باید بنویسی.",
     makeNewYes: "بساز",
