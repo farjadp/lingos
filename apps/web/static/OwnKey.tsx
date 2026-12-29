@@ -1,6 +1,7 @@
 import { AI_KEY_PAGE, AI_SERVICE, openOwnAi, directTransport, type AiService } from "@lingos/core";
 import { useState } from "react";
 import En from "@/components/En";
+import { useWiped } from "@/lib/wiped";
 import { messageOf, savedAi, saveAi } from "./ai";
 
 /** Takes the place of `AccessKey` in the static build. */
@@ -12,6 +13,7 @@ export default function OwnKey() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
+  useWiped(() => { setSaved(null); setKey(""); setStays(false); });
   const say = (text: string) => { setError(""); setMsg(text); };
 
   async function check(e: React.FormEvent) {

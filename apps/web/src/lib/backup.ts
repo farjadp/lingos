@@ -1,6 +1,7 @@
 import { makeDump, TABLES, type Dump } from "@lingos/core";
 import { applyContent, hide, NO_READY } from "./content";
 import { db } from "./db";
+import { forget, tellWiped } from "./wiped";
 
 export async function exportAll(): Promise<Dump> {
   const data: Dump["data"] = {};
@@ -33,7 +34,7 @@ export async function restoreAll(d: Dump) {
 
 /**
  * Ready-made content stays away too, until the learner asks for it or a server brings new items.
- * The key and the last typed card are not in the database, so they go here.
+ * Other open windows forget their key and last typed card too. A form that is open there keeps its text.
  */
 export async function wipeAll() {
   await db.transaction("rw", db.tables, async () => {
@@ -43,6 +44,6 @@ export async function wipeAll() {
     await hide(...ids);
     await db.meta.put({ key: NO_READY, value: true });
   });
-  for (const store of [localStorage, sessionStorage])
-    for (const k of Object.keys(store)) if (k.startsWith("lingos")) store.removeItem(k);
+  forget();
+  tellWiped();
 }
