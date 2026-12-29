@@ -150,7 +150,7 @@ npm run admin:password
 ```
 
 ```bash
-npm run build
+npm run build:server
 ```
 
 ```bash

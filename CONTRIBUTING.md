@@ -55,7 +55,11 @@ npx playwright install chromium
 ```
 
 ```bash
-npm run build && npm run e2e -w apps/web
+npm run build:server && npm run e2e -w apps/web && node apps/web/e2e/learner.mjs
+```
+
+```bash
+npm run build && npm run e2e:static -w apps/web
 ```
 
 ```bash

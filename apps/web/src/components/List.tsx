@@ -3,6 +3,7 @@
 import { fa, ROWS } from "@lingos/core";
 import { ChevronDown, Search as SearchIcon } from "lucide-react";
 import { useState } from "react";
+import { useWiped } from "@/lib/wiped";
 import VoiceInput from "./VoiceInput";
 
 /** State that is still there after the learner opens an item and comes back. It ends with the browser tab. */
@@ -14,6 +15,7 @@ export function useKept<T extends object>(key: string, initial: T) {
       return initial;
     }
   });
+  useWiped(() => setValue(initial));
   const set = (patch: Partial<T>) => {
     const next = { ...value, ...patch };
     setValue(next);

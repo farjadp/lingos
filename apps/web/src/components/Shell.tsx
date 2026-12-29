@@ -4,6 +4,7 @@ import { BookOpen, Ellipsis, House, Layers, MessagesSquare, PencilLine, type Luc
 import { Link, usePathname } from "@/lib/nav";
 import { useEffect, useState } from "react";
 import { startContent } from "@/lib/content";
+import { forget, useWiped } from "@/lib/wiped";
 import Question from "./Question";
 
 const NAV: { href: string; label: string; Icon: LucideIcon; also?: string[] }[] = [
@@ -19,6 +20,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  useWiped(forget);
 
   useEffect(() => {
     startContent()

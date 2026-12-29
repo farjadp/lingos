@@ -2,13 +2,16 @@
 
 const within = <T,>(ms: number, p: Promise<T>, late: T) => Promise.race([p, new Promise<T>((r) => setTimeout(() => r(late), ms))]);
 
+/** After this, the old version goes on and the learner may start to write. */
+const WAIT = 4000;
+
 /** False: another window is open, or there was no answer. Then the old version goes on. */
 export async function takeOver(w: ServiceWorker): Promise<boolean> {
   const line = new MessageChannel();
   const answer = new Promise<boolean>((done) => { line.port1.onmessage = (e) => done(e.data === "yes"); });
   const changed = new Promise<boolean>((done) => navigator.serviceWorker.addEventListener("controllerchange", () => done(true), { once: true }));
-  w.postMessage("use-now", [line.port2]);
-  return (await within(2000, answer, false)) && (await within(4000, changed, false));
+  w.postMessage({ do: "use-now", until: Date.now() + WAIT }, [line.port2]);
+  return (await within(2000, answer, false)) && (await within(WAIT, changed, false));
 }
 
 /** Before the first screen, when there is nothing to lose yet. True: the page is loading again. */

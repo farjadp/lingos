@@ -1,5 +1,5 @@
 // End-to-end check in a real browser, on a real server with a fake AI service.
-// Run `npm run build` first. Usage: npm run e2e [-- --shots=folder]
+// Run `npm run build:server` first. Usage: npm run e2e [-- --shots=folder]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";

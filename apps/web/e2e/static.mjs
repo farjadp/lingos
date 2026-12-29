@@ -243,10 +243,17 @@ try {
       await s.getByRole("button", { name: "بررسی و ذخیره" }).click();
       await s.getByText("کلید درست بود و ذخیره شد.").waitFor();
       const had = await places();
+      // Another window with a key of its own visit.
+      const o = await c.newPage();
+      await o.addInitScript((k) => { if (!sessionStorage.getItem("seen")) { sessionStorage.setItem("seen", "1"); sessionStorage.setItem("lingos-own-ai", k); } }, JSON.stringify({ service: "openai", key: KEY, models: { chat: "m", analysis: "m", vision: "m", voice: "m" }, agreed: true }));
+      await o.goto(`${B}/settings`);
+      await o.getByText("کلید ذخیره‌شده").waitFor();
       await s.getByRole("button", { name: "پاک کردن دادهٔ این مرورگر" }).click();
       await s.getByRole("alertdialog").getByRole("button", { name: "پاک کن", exact: true }).click();
       await s.getByText("همه چیز از این مرورگر پاک شد").waitFor();
       ok(`"erase everything" removes the key too (${stays ? "kept in this browser" : "this visit"})`, had === `${!stays},${stays}` && (await places()) === "false,false" && (await s.getByText("کلید ذخیره‌شده").count()) === 0);
+      ok(`and another open window forgets its own key and says so (${stays ? "kept in this browser" : "this visit"})`, await o.getByText("کلید ذخیره‌شده").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false) && await o.evaluate(() => !sessionStorage.getItem("lingos-own-ai")));
+      await o.close();
     }
     ok("the key was never sent to the file host", !JSON.stringify(host.seen).includes(KEY) && host.seen.every((r) => r.method === "GET"));
     ok("no error and no broken content policy with AI", errs.length === 0, [...new Set(errs)].join("\n"));
@@ -525,6 +532,11 @@ try {
     mkdirSync(theirs);
     writeFileSync(path.join(theirs, "notes.txt"), "mine");
     ok("a build never empties a folder that is not its own", !build(theirs) && readFileSync(path.join(theirs, "notes.txt"), "utf8") === "mine" && build(urgentOut));
+    // A copy, because a failure here would delete the real one.
+    const source = path.join(tmp, "source");
+    cpSync(path.join(import.meta.dirname, "../static"), source, { recursive: true });
+    writeFileSync(path.join(source, "content.json"), "the owner's");
+    ok("and never the source of the static app", !build(source) && readFileSync(path.join(source, "content.json"), "utf8") === "the owner's");
     execFileSync("npm", ["run", "build:static"], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, LINGOS_URGENT: "1", LINGOS_STATIC_OUT: urgentOut }, stdio: "ignore", timeout: 100_000 });
     const [plain, quick] = [OUT, urgentOut].map((d) => readFileSync(path.join(d, "sw.js"), "utf8"));
     const number = (t) => /VERSION = "(\w+)"/.exec(t)[1];

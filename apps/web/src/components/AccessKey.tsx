@@ -2,10 +2,12 @@
 
 import { useState } from "react";
 import { getAccessKey, setAccessKey } from "@/lib/ai";
+import { useWiped } from "@/lib/wiped";
 
 export default function AccessKey() {
   const [value, setValue] = useState("");
   const [has, setHas] = useState(() => getAccessKey() !== "");
+  useWiped(() => { setHas(false); setValue(""); });
   return (
     <section className="card">
       <h2>هوش مصنوعی</h2>

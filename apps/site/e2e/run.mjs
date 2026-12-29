@@ -1,6 +1,6 @@
 // Checks the finished site in a real browser, before and after the release, at the root and under a path such as /lingos.
 // It builds the site itself, so apps/site/out ends as the unreleased version with no address. First, from the root:
-//   npm run build && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
+//   npm run build:server && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
 // Usage: npm run e2e -w apps/site [-- --shots=folder]
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";

@@ -18,7 +18,7 @@ const fail = (message) => {
   process.exit(1);
 };
 if (!email) fail("Set LINGOS_CONTACT_EMAIL first. It will be public on the pages.");
-if (!existsSync(path.join(web, ".next/BUILD_ID"))) fail("Run npm run build first.");
+if (!existsSync(path.join(web, ".next/BUILD_ID"))) fail("Run npm run build:server first.");
 if (await fetch(BASE).then(() => true, () => false)) fail(`Port ${PORT} is in use. Set PAGES_PORT.`);
 
 const tmp = mkdtempSync(path.join(tmpdir(), "lingos-pages-"));
