@@ -1,4 +1,5 @@
 import { fetchNetwork, SYNC_FAILED, SyncClient, SyncError, syncProblem, type DeviceInfo, type SyncProblem, type SyncStatus } from "@lingos/core";
+import { fetch } from "expo/fetch";
 import Constants from "expo-constants";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { AppState, Platform } from "react-native";
@@ -22,12 +23,15 @@ export function useSync(): Sync {
   return s;
 }
 
+/** Expo's own fetch, by name: the one of React Native follows a redirect, and that could carry the token elsewhere. */
+export const phoneNetwork = () => fetchNetwork(fetch as unknown as typeof globalThis.fetch);
+
 /** One client for the whole app. It sends nothing before the learner connects. */
 export function SyncProvider({ children }: { children: ReactNode }) {
   const { store } = useApp();
   const [status, setStatus] = useState<SyncStatus>();
   const [client] = useState(() => new SyncClient({
-    db: syncDb(store), secrets: syncSecrets, crypto: phoneCrypto(), network: fetchNetwork(), now: () => new Date(),
+    db: syncDb(store), secrets: syncSecrets, crypto: phoneCrypto(), network: phoneNetwork(), now: () => new Date(),
     app: Constants.expoConfig?.version ?? "", wordsDeck: "از وب", onStatus: setStatus,
   }));
   const [when, setWhen] = useState<ReturnType<typeof syncWhen>>();
