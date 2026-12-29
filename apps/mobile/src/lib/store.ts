@@ -1,4 +1,4 @@
-import { TABLES, type Card, type Chat, type ChatMessage, type ContentBundle, type ContentFrom, type Attempt, type Deck,
+import { TABLES, type Book, type Card, type Chat, type ChatMessage, type ContentBundle, type ContentFrom, type Attempt, type Deck,
   type ErrorOccurrence, type ErrorPattern, type Exercise, type Media, type Meta, type ReviewEvent, type Situation } from "@lingos/core";
 
 /**
@@ -21,11 +21,13 @@ export interface Rows {
   meta: Meta;
   /** Copy of the ready-made content, and where it came from. Not part of a backup. */
   cache: { key: string; value: ContentBundle; from?: ContentFrom };
+  /** What sync remembers. It must be in this database, saved with the rows. It holds learner text and is not part of a backup. */
+  sync: { key: string; value: Book };
 }
 export type Table = keyof Rows;
-export const ALL_TABLES: Table[] = [...TABLES, "cache"];
+export const ALL_TABLES: Table[] = [...TABLES, "cache", "sync"];
 const keyOf = (t: Table, row: unknown) =>
-  (t === "meta" || t === "cache" ? (row as Meta).key : (row as { id: string }).id);
+  (t === "meta" || t === "cache" || t === "sync" ? (row as Meta).key : (row as { id: string }).id);
 
 export type Op =
   | { type: "put"; table: Table; id: string; json: string }
@@ -108,8 +110,11 @@ export class Store {
       if (ops.length) {
         await this.driver.write(ops);
         this.state = { ...this.state, ...(draft as object) };
-        this.version++;
-        this.listeners.forEach((l) => l());
+        // No screen shows what sync remembers, so nothing is drawn again for it.
+        if (ops.some((o) => o.table !== "sync")) {
+          this.version++;
+          this.listeners.forEach((l) => l());
+        }
       }
       return result;
     });

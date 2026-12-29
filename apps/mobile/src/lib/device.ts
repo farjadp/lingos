@@ -1,4 +1,4 @@
-import type { AiService, OwnAi, PartnerContent } from "@lingos/core";
+import type { AiService, OwnAi, PartnerContent, SecretStore } from "@lingos/core";
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
@@ -39,6 +39,24 @@ const secret = <T,>(slot: string) => ({
 });
 export const savedConnection = secret<Connection>("lingos-connection");
 export const savedAi = secret<MyAi>("lingos-ai");
+
+const SYNC = "lingos-sync";
+/**
+ * The key and the token of sync, as one text. An error here must stay an error: "no answer" is not "no key", or the app
+ * would connect again and leave its old place behind. Readable after the first unlock, so that a sync that is running
+ * when the phone locks can finish. Not copied to another phone.
+ */
+export const syncSecrets: SecretStore = {
+  read: async () => (web ? localStorage.getItem(SYNC) : await SecureStore.getItemAsync(SYNC)) ?? undefined,
+  write: async (text) => {
+    if (web) localStorage.setItem(SYNC, text);
+    else await SecureStore.setItemAsync(SYNC, text, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY });
+  },
+  clear: async () => {
+    if (web) localStorage.removeItem(SYNC);
+    else await SecureStore.deleteItemAsync(SYNC);
+  },
+};
 
 const LANG = { US: "en-US", UK: "en-GB", AU: "en-AU" } as const;
 /** A voice from the phone. Nothing is sent by LingOS. */

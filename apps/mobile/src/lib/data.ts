@@ -55,6 +55,14 @@ export const showHiddenAgain = (s: Store) =>
     putContent(tx, value, from, from === "server");
   });
 
+/** After sync brought things back that were gone here: what the learner had not used comes from the content again. */
+export const contentAgain = (s: Store) =>
+  s.mutate((tx) => {
+    tx.del("meta", NO_READY);
+    const { value, from } = offlineContent(tx.get("cache", "content"));
+    putContent(tx, value, from, from === "server");
+  });
+
 /** `due` is the date the learner saw. A second tap finds a new date and is ignored. */
 export const recordReview = (s: Store, cardId: string, rating: Grade, due: string) =>
   s.mutate((tx) => {
@@ -100,7 +108,7 @@ export const saveToDeck = async (s: Store, deck: string, ...cards: NewCard[]) =>
 };
 
 /** Pictures of deleted cards go too. */
-const dropUnusedPictures = (tx: Tx) => tx.del("media", ...unusedMedia(tx.all("media").map((m) => m.id), tx.all("cards")));
+export const dropUnusedPictures = (tx: Tx) => tx.del("media", ...unusedMedia(tx.all("media").map((m) => m.id), tx.all("cards")));
 
 type Text = Pick<Card, "front" | "back" | "media">;
 type More = Pick<Card, "example" | "fa" | "tags">;
@@ -320,11 +328,11 @@ export const restoreAll = (s: Store, d: Dump) =>
     if (d.contentFrom === "app") putContent(tx, kept.value, "app");
     else tx.put("cache", { ...kept, from: "server" });
   });
-/** Ready-made content stays away too, until the learner asks for it or connects a server with other content. */
+/** The app waits for `disconnect` of the sync client first. What sync remembers holds learner text, so it goes here as well. Ready-made content stays away too, until the learner asks for it or connects a server with other content. */
 export const wipeAll = (s: Store) =>
   s.mutate((tx) => {
     const hidden = hiddenByWipe({ situations: tx.all("situations"), decks: tx.all("decks"), cards: tx.all("cards"), hidden: hiddenIds(tx) });
-    for (const t of TABLES) tx.clear(t);
+    for (const t of [...TABLES, "sync"] as const) tx.clear(t);
     tx.put("meta", { key: "hidden", value: hidden });
     tx.put("meta", { key: NO_READY, value: true });
   });

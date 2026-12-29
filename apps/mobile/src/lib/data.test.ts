@@ -1,37 +1,13 @@
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DEFAULT_CONTENT, myWord, myWords, newFsrsState, parseBackup, practiceRows, uid, type Attempt } from "@lingos/core";
 import { describe, expect, it } from "vitest";
 import * as data from "./data";
-import { sqliteDriver, type Sql } from "./sqlite-driver";
+import { sqliteDriver } from "./sqlite-driver";
 import { Store } from "./store";
+import { nodeSql } from "./testing";
 
-/** Same calls as expo-sqlite, on a real SQLite file. */
-function nodeSql(file: string) {
-  const db = new DatabaseSync(file);
-  const ctl = { failOn: "" };
-  const sql: Sql = {
-    execAsync: async (q) => db.exec(q),
-    runAsync: async (q, p) => {
-      if (ctl.failOn && q.startsWith(ctl.failOn)) throw new Error("disk full");
-      return db.prepare(q).run(...p);
-    },
-    getAllAsync: async <T,>(q: string) => db.prepare(q).all() as T[],
-    withTransactionAsync: async (fn) => {
-      db.exec("BEGIN");
-      try {
-        await fn();
-        db.exec("COMMIT");
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-  return { sql, ctl };
-}
 const newFile = () => path.join(mkdtempSync(path.join(tmpdir(), "lingos-m-")), "t.db");
 async function open(file = newFile()) {
   const { sql, ctl } = nodeSql(file);
