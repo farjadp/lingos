@@ -384,6 +384,18 @@ describe("removing, restarting, recovering", () => {
     expect(fresh.cards()).toEqual(["one"]);
   });
 
+  it("codeIsMine keeps a new recovery code that nobody has seen", async () => {
+    const { apps: [a] } = await family(1);
+    await a.client.codeWritten();
+    a.cut = (_, p) => (p === "/restart" ? "after" : undefined);
+    expect(await refused(a.client.restart())).toBe("no_network");
+    a.cut = () => undefined;
+    // This press finds out that the restart had worked.
+    await a.client.codeIsMine();
+    expect(await a.client.recoveryCode()).toBeTruthy();
+    expect(await a.client.status()).toMatchObject({ connection: "connected", codeToWrite: true, newCodeNeeded: false });
+  });
+
   it("keeps the new keys while nobody can say whether the restart worked", async () => {
     const { apps: [a] } = await family(1);
     a.d.card("d", "one");
