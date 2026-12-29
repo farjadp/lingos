@@ -5,6 +5,7 @@ apps/web/build
 **/dist
 **/.expo
 **/.env*
+**/.dev.vars*
 **/*.tsbuildinfo
 .git
 apps/mobile/*

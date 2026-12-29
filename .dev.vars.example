@@ -1,0 +1,3 @@
+# The setup code that the LingOS app makes. A password or a random text from elsewhere keeps the server closed.
+# On Cloudflare this is a secret.
+SETUP_CODE=
