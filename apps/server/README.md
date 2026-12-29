@@ -22,4 +22,4 @@ Never deploy this server over one of the trial Workers. Their storage has anothe
 
 ## Tests
 
-`npm test -w apps/server` starts the server in Cloudflare's own runtime on this computer. It needs Node 22.19 or newer, and no Cloudflare account.
+`npm run test:worker -w apps/server` starts the server in Cloudflare's own runtime on this computer. It needs Node 22.19 or newer, and no Cloudflare account. `npm test` in the root does not include it.

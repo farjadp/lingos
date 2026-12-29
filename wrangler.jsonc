@@ -11,7 +11,7 @@
   // No request logs: they would hold addresses, ids and times.
   "observability": { "enabled": false },
   "assets": {
-    // Made by `npm run build:static -w apps/web`.
+    // Made by `npm run build`.
     "directory": "apps/web/build/out",
     "binding": "ASSETS",
     // The app's own page for an unknown address, with its content policy.
