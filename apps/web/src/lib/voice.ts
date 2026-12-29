@@ -2,6 +2,7 @@ import { MAX_VOICE_SECONDS, type PartnerContent, type VoiceLang } from "@lingos/
 import { useEffect, useRef, useState } from "react";
 import { ai, messageOf, VOICE_GOES } from "@/lib/ai";
 import { canListen, listen } from "./speech";
+import { useUnsaved } from "./unsaved";
 
 /**
  * Speaking in place of typing. The browser's own service comes first: it is live and needs no key.
@@ -49,6 +50,7 @@ async function capture(end: (b: Blob | null) => void, types = ["audio/webm", "au
 /** A sound for a card. It stays on this device. MP4 comes first, because every phone plays it. */
 export function useRecorder(onSound: (data: string) => void) {
   const [on, setOn] = useState(false);
+  useUnsaved(on);
   const [error, setError] = useState("");
   const stop = useRef<((drop?: boolean) => void) | null>(null);
   const gone = useRef(false);
@@ -80,6 +82,7 @@ export function useRecorder(onSound: (data: string) => void) {
 
 export function useVoice(value: string, onText: (t: string) => void, accent: PartnerContent["accent"] = "US") {
   const [state, setState] = useState<"" | "on" | "busy">("");
+  useUnsaved(state !== "");
   const [lang, setLang] = useState<VoiceLang>("fa");
   const [error, setError] = useState("");
   const stop = useRef<((drop?: boolean) => void) | null>(null);

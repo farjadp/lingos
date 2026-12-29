@@ -11,6 +11,7 @@ import { saveToDeck } from "@/lib/cards";
 import { db } from "@/lib/db";
 import { usePartners } from "@/lib/partners";
 import { canSpeak, speak } from "@/lib/speech";
+import { useUnsaved } from "@/lib/unsaved";
 import { canVoice, useVoice } from "@/lib/voice";
 
 function Conversation({ partner, chatId }: { partner: Published<"partner">; chatId: string | null }) {
@@ -28,6 +29,7 @@ function Conversation({ partner, chatId }: { partner: Published<"partner">; chat
   const voice = useVoice(text, setText, partner.accent);
   const on = voice.state !== "";
   const [coach, setCoach] = useState<AiReply<"coach"> | null>(null);
+  useUnsaved(busy !== "" || !!coach);
   const end = useRef<HTMLDivElement>(null);
   const count = data?.saved.length ?? 0;
 

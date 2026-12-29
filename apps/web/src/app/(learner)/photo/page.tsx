@@ -8,6 +8,7 @@ import WordTabs from "@/components/WordTabs";
 import { ai, messageOf } from "@/lib/ai";
 import { saveToDeck } from "@/lib/cards";
 import { shrink } from "@/lib/image";
+import { useUnsaved } from "@/lib/unsaved";
 
 export default function Photo() {
   const [image, setImage] = useState("");
@@ -17,6 +18,7 @@ export default function Photo() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  useUnsaved(!!image || !!r);
 
   function reset() {
     setImage("");

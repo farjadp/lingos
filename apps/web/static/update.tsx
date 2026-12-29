@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
 import { ask } from "@/lib/ask";
+import { hasUnsaved } from "@/lib/unsaved";
 import { takeOver } from "./start";
 
 /**
@@ -44,7 +45,7 @@ export function UpdateNotice() {
     <div className="notice small row between section-sm">
       <span role="status">{msg || "نسخهٔ تازه آماده است. دفعهٔ بعد که LingOS را باز کنی، می‌آید."}</span>
       <button type="button" className="btn quiet" onClick={async () => {
-        if (hasText() && !(await ask({ title: "متنت هنوز اینجاست", text: "با تازه کردن، متنی که ذخیره نکرده‌ای از این صفحه می‌رود. اول ذخیره‌اش کن.", yes: "تازه کن", no: "صبر کن", danger: true }))) return;
+        if ((hasText() || hasUnsaved()) && !(await ask({ title: "کار ذخیره‌نشده داری", text: "با تازه کردن، متن، عکس، صدا یا جوابی که ذخیره نکرده‌ای از این صفحه می‌رود. اول ذخیره‌اش کن.", yes: "تازه کن", no: "صبر کن", danger: true }))) return;
         if (await takeOver(w)) location.reload();
         else setMsg("پنجره‌های دیگر LingOS را ببند و دوباره بزن.");
       }}>همین حالا تازه کن</button>
