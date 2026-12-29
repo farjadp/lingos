@@ -1,8 +1,9 @@
 import type { Dump } from "../backup";
+import { isReadyDeck } from "../id";
 import { myWord, myWords } from "../mywords";
 import { newFsrsState } from "../scheduler";
 import type { CardMedia, ReviewEvent, TableName } from "../types";
-import { baseId, cleanField, fieldsOfRow, frozenId, isReady, isReadyDeck, recordKey, rowOfFields, same, SETTINGS, specOf, type RecordSet, type RecordTable, type SyncRecord } from "./record";
+import { baseId, cleanField, fieldsOfRow, frozenId, isReady, recordKey, rowOfFields, same, SETTINGS, specOf, type RecordSet, type RecordTable, type SyncRecord } from "./record";
 import { scheduleOf } from "./schedule";
 
 export type Row = Record<string, unknown>;
