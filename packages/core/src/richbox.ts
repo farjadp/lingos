@@ -105,7 +105,7 @@ export function richFromDom(root: HTMLElement): string {
   return runsToText(runs);
 }
 
-export type RichAction = Mark | "color" | "highlight" | "ul" | "ol" | "clean" | "blank" | "focus";
+export type RichAction = Mark | "color" | "highlight" | "ul" | "ol" | "clean" | "blank" | "focus" | "blur";
 export type RichState = (Mark | "ul" | "ol")[];
 const COMMAND: Partial<Record<RichAction, string>> = {
   b: "bold", i: "italic", u: "underline", sup: "superscript", sub: "subscript", ul: "insertUnorderedList", ol: "insertOrderedList",
@@ -125,6 +125,10 @@ const css = (on: boolean) => document.execCommand("styleWithCSS", false, String(
 const ranges = new WeakMap<HTMLElement, Range>();
 /** Acts on the selected text, or on what is typed next. "color" and "highlight" alone take the colour away. False: a blank needs a selection. */
 export function richAct(box: HTMLElement, action: RichAction): boolean {
+  if (action === "blur") {
+    box.blur();
+    return true;
+  }
   if (document.activeElement !== box) {
     // A button outside the field took the focus. The chosen words must stay chosen.
     const was = ranges.get(box);

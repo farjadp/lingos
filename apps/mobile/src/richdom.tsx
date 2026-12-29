@@ -62,7 +62,8 @@ export default function RichDom({ ref, label, value, rev, en, readOnly, onText, 
   useDOMImperativeHandle(ref as Ref<RichRef>, () => ({
     act: (action) => {
       if (!richAct(box.current!, action as RichAction)) call.current.onMiss();
-      call.current.onMarks(richState());
+      // The marks on the buttons belong to the field that has the cursor now.
+      if (action !== "blur") call.current.onMarks(richState());
     },
   }), []);
 

@@ -11,6 +11,7 @@ import {
 import { NOT_SAVED, useContent, useJob, useStore } from "./lib/app";
 import { addMyWords, changeCard, saveCards, saveMyWord } from "./lib/data";
 import { pickPhoto, pickSound, readRecording, soundData } from "./lib/device";
+import { moved } from "./lib/fields";
 import { Mic, QUIET, Recorder, type MicState } from "./mic";
 import RichDom, { type RichRef } from "./richdom";
 import { Boxed, BoxField, Btn, C, Card, Choose, Extra, Field, H1, Label, Mix, Notice, Problem, Rich, Row, Screen, SoundBtn, T } from "./ui";
@@ -96,6 +97,11 @@ export default function CardEditor({ word: forWord }: { word?: boolean }) {
   // The field that the tools work on.
   const [at, setAt] = useState<Name>(first);
   const boxes = useRef<Boxes>({});
+  const left = useRef<Name>(at);
+  useEffect(() => {
+    moved(boxes.current, left.current, at);
+    left.current = at;
+  }, [at]);
   // Text that this screen writes itself. What the learner types stays in the field as it is.
   const [rev, setRev] = useState(0);
   const [heights, setHeights] = useState<Partial<Record<Side, number>>>({});
