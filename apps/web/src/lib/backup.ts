@@ -31,7 +31,10 @@ export async function restoreAll(d: Dump) {
   });
 }
 
-/** Ready-made content stays away too, until the learner asks for it or a server brings new items. */
+/**
+ * Ready-made content stays away too, until the learner asks for it or a server brings new items.
+ * The key and the last typed card are not in the database, so they go here.
+ */
 export async function wipeAll() {
   await db.transaction("rw", db.tables, async () => {
     const content = (await db.cache.get("content"))?.value;
@@ -40,4 +43,6 @@ export async function wipeAll() {
     await hide(...ids);
     await db.meta.put({ key: NO_READY, value: true });
   });
+  for (const store of [localStorage, sessionStorage])
+    for (const k of Object.keys(store)) if (k.startsWith("lingos")) store.removeItem(k);
 }

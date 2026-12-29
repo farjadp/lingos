@@ -25,6 +25,7 @@ export default function Settings() {
   }));
   const file = useRef<HTMLInputElement>(null);
   const [msg, setMsg] = useState("");
+  const [wipes, setWipes] = useState(0);
 
   if (!counts) return null;
 
@@ -90,11 +91,12 @@ export default function Settings() {
     setMsg("");
     const yes = await ask({
       title: "همه چیز از این مرورگر پاک شود؟", yes: "پاک کن", danger: true,
-      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
+      text: `${fa(counts!.cards)} کارت، ${fa(counts!.reviews)} مرور، ${fa(counts!.situations)} موقعیت و ${fa(counts!.attempts)} پاسخ پاک می‌شود و برنمی‌گردد. کلیدی که وارد کرده‌ای هم پاک می‌شود. فایل‌های پشتیبان قبلی تغییر نمی‌کنند.`,
     });
     if (!yes) return;
     try {
       await wipeAll();
+      setWipes((n) => n + 1);
       setMsg("همه چیز از این مرورگر پاک شد.");
     } catch {
       setMsg("پاک نشد. دوباره امتحان کن.");
@@ -150,7 +152,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <AccessKey />
+      <AccessKey key={wipes} />
 
       {counts.hidden > 0 && (
         <section className="card">
