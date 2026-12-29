@@ -1,6 +1,6 @@
 // Makes the pictures of README.md again: real screens of this code, with the made-up content of the repository.
 // It starts its own server with a temporary database and a fake AI service, and changes only docs/images.
-// Run `npm run build` and `npm run bundle -w apps/mobile` first. Usage: node docs/pictures.mjs
+// Run `npm run build:server` and `npm run bundle -w apps/mobile` first. Usage: node docs/pictures.mjs
 // With another installed Chromium: CHROME_PATH=<file> node docs/pictures.mjs
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

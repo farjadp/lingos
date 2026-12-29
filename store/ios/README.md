@@ -28,7 +28,7 @@ Apple's rules were read on 28 December 2026. Read them again before each submiss
 Apple needs a public https address for the privacy policy and support. `npm run pages` saves these four pages as plain files in `apps/web/out`: no server, database, admin panel or key goes with them.
 
 ```bash
-npm run build
+npm run build:server
 LINGOS_CONTACT_EMAIL=<contact address> npm run pages
 ```
 

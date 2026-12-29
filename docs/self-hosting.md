@@ -159,6 +159,12 @@ Without Compose, set `DATABASE_URL` for the server. The image needs it, because 
 
 The database in `compose.yaml` has no password. That is safe because it has no open port, so do not add one.
 
+## Without a server
+
+`npm run build` makes the learner app alone, as plain files in `apps/web/build/out`: no server, database or admin panel. It works offline after the first visit. How to host it: [apps/web/static](../apps/web/static/README.md).
+
+The server is a different build. Docker makes it by itself. Without Docker, use `npm run build:server` and then `npm start`. Until December 2026 that command was `npm run build`, so change it in your own scripts: with the old name, `npm start` runs the version you built before.
+
 ## For contributors
 
 - Changes to the tables only add. Remove a column at least one release after the last code that uses it, or going back stops working.

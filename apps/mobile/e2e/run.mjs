@@ -1,6 +1,6 @@
 // Checks the mobile app in a phone-sized browser, against the real server with a fake AI service.
 // This finds mistakes in screens and rules. It does not replace a test on a real phone.
-// Run `npm run build` in the root and `npm run bundle` here first. Usage: npm run e2e [-- --shots=folder]
+// Run `npm run build:server` in the root and `npm run bundle` here first. Usage: npm run e2e [-- --shots=folder]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";

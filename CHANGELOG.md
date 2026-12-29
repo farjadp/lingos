@@ -18,6 +18,7 @@ There are no releases yet. This list follows the merged pull requests on `main`,
 
 **Changed**
 
+- `npm run build` now makes the learner app as plain files. The server and admin panel without Docker: `npm run build:server`, then `npm start`. Docker is as before.
 - Admin sign-in: wrong guesses by other people no longer lock out a browser that has signed in before. After the update, sign out and in once ([#8](https://github.com/farjadp/lingos/pull/8)).
 
 **Fixed**

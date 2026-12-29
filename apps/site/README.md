@@ -1,6 +1,6 @@
 # LingOS website
 
-The public site: a Persian home page with one exercise, and a 404 page. `npm run build` saves it as plain files in `out`. Privacy and support are written in `apps/web` and added by `npm run assemble`, so their text exists once.
+The public site: a Persian home page with one exercise, and a 404 page. `npm run build -w apps/site` saves it as plain files in `out`. Privacy and support are written in `apps/web` and added by `npm run assemble`, so their text exists once.
 
 LingOS is a personal, free project, and the site says so. No domain of its own is planned: it works at any static address, also under a path such as `https://example.github.io/lingos`.
 
@@ -51,7 +51,7 @@ The site has two versions. A copy of this repository gets Rubik, which is free. 
 It builds the site before and after the release, at the root and under a path, and leaves the unreleased version for the root in `out`, with Rubik. When Kalameh is in `private-font`, it checks that version first.
 
 ```bash
-npm run build && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
+npm run build:server && LINGOS_CONTACT_EMAIL=test@example.com npm run pages
 ```
 
 ```bash
