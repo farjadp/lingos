@@ -14,6 +14,11 @@ export const SYNC_TEXT = {
   intro: "کارت‌ها، مرورها، پاسخ‌ها، گفت‌وگوها، عکس‌ها و صداها بین دستگاه‌های خودت یکی می‌شوند. پیش از رفتن روی همین دستگاه قفل می‌شوند و سرور نمی‌تواند آن‌ها را بخواند.",
   /** What does not travel, and what the server can see. */
   limits: "کلید هوش مصنوعی همگام نمی‌شود. سرور فقط نام دستگاه‌ها، زمان اتصال و حجم داده را می‌بیند.",
+  /** The first lines of the settings screen while this device is connected. */
+  lead: "کارت‌ها، جواب‌ها و گفت‌وگوهایت روی دستگاه‌های خودت هستند و قفل‌شده روی سرور خودت. متن یا عکس فقط وقتی برای هوش مصنوعی می‌رود که خودت دکمه‌اش را بزنی.",
+  open: "باز کردن همگام‌سازی",
+  /** The web app that runs with its own server and admin has no sync. */
+  notHere: "همگام‌سازی در این نشانی کار نمی‌کند. برنامه را از نشانی سرور همگام‌سازی خودت باز کن.",
   nothingYet: "تا وصل نکنی، چیزی از این دستگاه بیرون نمی‌رود.",
 
   connect: {
@@ -40,6 +45,10 @@ export const SYNC_TEXT = {
     askText: "کارت‌ها، پاسخ‌ها، گفت‌وگوها، عکس‌ها و صداهای این دستگاه قفل می‌شوند و به این سرور می‌روند. داده‌های دستگاه‌های دیگرت هم به اینجا می‌آیند.",
     askYes: "وصل کن",
     done: "وصل شد.",
+    /** From `look`, before anything else is sent. */
+    noServer: "در این نشانی سرور همگام‌سازی پیدا نشد. اگر سرور را تازه ساخته‌ای، چند دقیقه بعد دوباره امتحان کن.",
+    noSetupCode: "این سرور هنوز کد راه‌اندازی ندارد. اول آن را در تنظیمات سرور بگذار.",
+    notSetUp: "این سرور هنوز راه نیفتاده است. اولین دستگاه را با کد راه‌اندازی وصل کن.",
     unfinished: "جواب سرور نرسید. همان نشانی و کد را دوباره بفرست تا کار تمام شود.",
     notOurCode: "این کد مال اتصال دستگاه نیست. در دستگاه دیگر «وصل کردن دستگاه تازه» را بزن.",
   },
@@ -79,6 +88,8 @@ export const SYNC_TEXT = {
     qrLabel: "کد تصویری برای وصل کردن دستگاه تازه",
     inviteWarning: `این کد ${fa(INVITE_MINUTES)} دقیقه کار می‌کند. آن را به کسی نشان نده. هر کس زودتر واردش کند، به همهٔ داده‌هایت می‌رسد.`,
     copyLink: "کپی پیوند اتصال",
+    linkCopied: "پیوند کپی شد. فقط برای دستگاه خودت بفرستش.",
+    linkNotCopied: "پیوند کپی نشد. کد را با دست وارد کن.",
     close: "بستن کد",
     inviteOver: "زمان این کد تمام شد. اگر لازم است، کد دیگری بساز.",
     /** With `new_code_needed`. */
@@ -247,6 +258,9 @@ export function conflictText(value: unknown): string {
   return "";
 }
 
+/** In a browser the app can only use the server it was opened from. */
+export const otherServer = (address: string) => `این کد مال سرور دیگری است. نشانی \u2068${address}\u2069 را در مرورگر باز کن و آنجا وصل شو.`;
+export const askConnect = (address: string) => `نشانی سرور: \u2068${address}\u2069. ${SYNC_TEXT.connect.askText}`;
 export const lastSyncedLine = (s: Pick<SyncStatus, "lastSynced">) => (s.lastSynced ? `آخرین همگام‌سازی: ${dateLabel(s.lastSynced)}` : SYNC_TEXT.sync.never);
 export const lastSeenLine = (iso: string) => `آخرین اتصال: ${dateLabel(iso)}`;
 export const removeTitle = (name: string) => `«${name}» حذف شود؟`;
