@@ -2,7 +2,7 @@ import { allWords, CONTENT_KINDS, emptyBundle, offlineContent, parseBundle, plan
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "./db";
 
-const hiddenIds = async () => ((await db.meta.get("hidden"))?.value as string[] | undefined) ?? [];
+export const hiddenIds = async () => ((await db.meta.get("hidden"))?.value as string[] | undefined) ?? [];
 
 /** Remember what the learner deleted, so the next sync does not bring it back. */
 export async function hide(...ids: string[]) {

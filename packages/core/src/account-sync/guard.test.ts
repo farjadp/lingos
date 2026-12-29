@@ -107,6 +107,7 @@ describe("delete everything on one device", () => {
     const other = new Account();
     new Device("x").sync(other);
     const d = new Device("d");
+    d.content();
     d.wipe();
     expect(d.sync(other).confirm).toBeNull();
     expect(d.ids("hidden").length).toBeGreaterThan(1);
@@ -252,6 +253,60 @@ describe("new ready-made items after everything was deleted on one device", () =
     settle(account, a, b);
     b.content(newer);
     for (const d of [a, b]) expect(d.row("situations", "sit-new")).toBeTruthy();
+  });
+
+  it.each([[true, "restore"], [true, "delete"], [false, "restore"]] as const)("a second wipe hides only what was here (reads the others first: %s, answer: %s)", (first, meant) => {
+    const { account, a, b } = wiped();
+    b.content(newer);
+    b.review(newCard, 3);
+    b.edit(newCard, { back: "B NOTE" });
+    b.answer("sit-new:base", "B FIRST");
+    b.sync(account);
+    if (first) a.sync(account);
+    a.content(newer);
+    const before = counts(b);
+    a.wipe();
+    // Without the work of the others nothing was here, so there is nothing to ask.
+    const r = a.sync(account);
+    if (first) expect(r.confirm).toMatchObject({ attempts: { gone: 1, of: 1 }, reviews: { gone: 1, of: 1 } });
+    else expect(r).toMatchObject({ confirm: null, conflicts: [] });
+    b.sync(account);
+    expect(counts(b)).toEqual(before);
+    if (first) answer(a, account, meant);
+    for (const d of [b, a, b]) expect(d.sync(account)).toMatchObject({ confirm: null, conflicts: [] });
+    b.content(newer);
+    // That work had brought the new items to A, and the learner answered that they go.
+    if (meant === "delete") return expect([answers(b), b.row("situations", "sit-new")]).toEqual([[], undefined]);
+    expect(counts(b)).toEqual(before);
+    expect(b.row<Card>("cards", newCard)!.back).toBe("B NOTE");
+    for (const d of [a, b]) {
+      expect(answers(d)).toEqual(["B FIRST"]);
+      for (const id of ["sit-new", "deck-new"]) expect(d.ids("hidden")).not.toContain(id);
+    }
+  });
+
+  it("a wipe keeps what was hidden before it", () => {
+    const { account, a, b } = pair((d) => {
+      d.hide(ready);
+      d.hide("sit-gone");
+      d.say("x");
+    });
+    a.wipe();
+    answer(a, account, "delete");
+    b.sync(account);
+    for (const d of [a, b]) expect(d.ids("hidden")).toEqual(expect.arrayContaining([ready, "sit-gone", sit, deck]));
+  });
+
+  it("a wipe before the first content hides nothing", () => {
+    const account = new Account();
+    const [a, b] = [new Device("a"), new Device("b")];
+    b.content();
+    b.answer(`${sit}:base`, "x");
+    a.wipe();
+    a.content();
+    settle(account, a, b);
+    expect(b.ids("hidden")).toEqual([]);
+    expect(answers(b)).toEqual(["x"]);
   });
 
   it("come with the next content after a restore", () => {

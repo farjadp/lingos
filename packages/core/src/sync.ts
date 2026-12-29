@@ -1,5 +1,6 @@
 import type { ContentBundle } from "./content";
 import { DEFAULT_CONTENT } from "./default-content";
+import { isReadyDeck } from "./id";
 import { newFsrsState } from "./scheduler";
 import type { Card, Deck, Exercise, Situation } from "./types";
 
@@ -39,6 +40,21 @@ export interface LocalSnapshot {
    * are not in `hidden`: the learner did not delete them, and other devices must not lose them.
    */
   noNew?: boolean;
+}
+
+/**
+ * What `hidden` holds after "delete everything": what it held before, and the ready-made items that are on this
+ * device now. An item that was only published, or held back by `noNew`, was not deleted here. Hiding it would
+ * take it away from the other devices.
+ */
+export function hiddenByWipe(local: Pick<LocalSnapshot, "situations" | "decks" | "cards" | "hidden">): string[] {
+  const ids = new Set(local.hidden);
+  for (const s of local.situations) if (s.sourceType === "sample") ids.add(s.id);
+  for (const d of local.decks) if (isReadyDeck(d.id)) ids.add(d.id);
+  // A hidden deck hides its cards. A card can also be here without its deck, when the work on it came from another device.
+  const covered = [...ids].map((id) => `${id}:`);
+  for (const c of local.cards) if (c.source === "sample" && !covered.some((p) => c.id.startsWith(p))) ids.add(c.id);
+  return [...ids];
 }
 
 /** Older rows have no `edited` mark, so the place of the card and its extras count too. */
