@@ -175,11 +175,13 @@ try {
     const KEY = "sk-test-not-a-real-key-0001";
     const c = await newContext();
     const got = [];
+    let hold = null;
     await c.route(/^https:\/\//, async (r) => {
       const q = r.request();
       const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
       if (q.method() === "OPTIONS") return r.fulfill({ status: 204, headers: cors });
       got.push({ url: q.url(), headers: q.headers(), body: q.postData() ?? "" });
+      await hold;
       const json = (body) => r.fulfill({ status: 200, headers: { ...cors, "content-type": "application/json" }, body: JSON.stringify(body) });
       if (q.url().endsWith("/audio/transcriptions")) return json({ text: "We need one more week." });
       if (q.url().endsWith("/models")) return json({ data: [{ id: "gpt-6.2-sol" }, { id: "gpt-6.3-astra" }, { id: "gpt-transcribe" }] });
@@ -245,8 +247,10 @@ try {
       const had = await places();
       // Another window with a key of its own visit.
       const o = await c.newPage();
-      await o.addInitScript((k) => { if (!sessionStorage.getItem("seen")) { sessionStorage.setItem("seen", "1"); sessionStorage.setItem("lingos-own-ai", k); } }, JSON.stringify({ service: "openai", key: KEY, models: { chat: "m", analysis: "m", vision: "m", voice: "m" }, agreed: true }));
       await o.goto(`${B}/settings`);
+      await o.locator("#ai-key").waitFor();
+      await o.evaluate((k) => sessionStorage.setItem("lingos-own-ai", k), JSON.stringify({ service: "openai", key: KEY, models: { chat: "m", analysis: "m", vision: "m", voice: "m" }, agreed: true }));
+      await o.reload();
       await o.getByText("کلید ذخیره‌شده").waitFor();
       await s.getByRole("button", { name: "پاک کردن دادهٔ این مرورگر" }).click();
       await s.getByRole("alertdialog").getByRole("button", { name: "پاک کن", exact: true }).click();
@@ -255,6 +259,49 @@ try {
       ok(`and another open window forgets its own key and says so (${stays ? "kept in this browser" : "this visit"})`, await o.getByText("کلید ذخیره‌شده").waitFor({ state: "detached", timeout: 5000 }).then(() => true, () => false) && await o.evaluate(() => !sessionStorage.getItem("lingos-own-ai")));
       await o.close();
     }
+    const wipe = async (p) => {
+      await p.goto(`${B}/settings`);
+      await p.getByRole("button", { name: "پاک کردن دادهٔ این مرورگر" }).click();
+      await p.getByRole("alertdialog").getByRole("button", { name: "پاک کن", exact: true }).click();
+      await p.getByText("همه چیز از این مرورگر پاک شد").waitFor();
+    };
+    // Everything is erased in another window while the service still looks at a key.
+    const eraser = await c.newPage();
+    for (const stays of [true, false]) {
+      await s.getByLabel("در این مرورگر بماند").setChecked(stays);
+      await s.locator("#ai-key").fill(KEY);
+      got.length = 0;
+      let release;
+      hold = new Promise((r) => { release = r; });
+      await s.getByRole("button", { name: "بررسی و ذخیره" }).click();
+      await until(() => got.length > 0);
+      const fixed = await s.getByLabel("در این مرورگر بماند").isDisabled();
+      await wipe(eraser);
+      hold = null;
+      release();
+      await until(async () => (await s.getByRole("button", { name: "در حال بررسی…" }).count()) === 0);
+      ok(`a key that was being checked during "erase everything" is not saved (${stays ? "kept in this browser" : "this visit"})`, (await places()) === "false,false" && (await s.getByText("کلید ذخیره‌شده").count()) === 0 && await s.getByText("کلید ذخیره نشد").isVisible());
+      ok("and where the key goes cannot change during the check", fixed);
+      await s.reload();
+    }
+    // A tab that has left LingOS hears nothing, but its store is still there when it comes back.
+    const away = await c.newPage();
+    await away.goto(`${B}/settings`);
+    await away.locator("#ai-key").waitFor();
+    await away.evaluate((k) => { sessionStorage.setItem("lingos-own-ai", k); sessionStorage.setItem("lingos:card", JSON.stringify({ front: "typed before" })); }, JSON.stringify({ service: "openai", key: KEY, models: { chat: "m", analysis: "m", vision: "m", voice: "m" }, agreed: true }));
+    await away.reload();
+    await away.getByText("کلید ذخیره‌شده").waitFor();
+    await away.goto("about:blank");
+    await wipe(eraser);
+    await away.goto(`${B}/settings`);
+    await away.getByText("کلید هوش مصنوعی تو").waitFor();
+    ok("a tab that comes back after \"erase everything\" has no key and no typed card", await away.evaluate(() => !Object.keys(sessionStorage).some((k) => k.startsWith("lingos"))) && (await away.getByText("کلید ذخیره‌شده").count()) === 0);
+    ok("what stays is only the time of the wipe", await away.evaluate(() => { const all = Object.entries(localStorage); return all.length === 1 && all[0][0] === "wiped-at" && Math.abs(Date.now() - all[0][1]) < 600_000; }));
+    await away.locator("#ai-key").fill(KEY);
+    await away.getByRole("button", { name: "بررسی و ذخیره" }).click();
+    await away.getByText("کلید درست بود و ذخیره شد.").waitFor();
+    await away.reload();
+    ok("a key entered after the wipe stays for its visit", await away.getByText("کلید ذخیره‌شده").waitFor().then(() => true, () => false));
     ok("the key was never sent to the file host", !JSON.stringify(host.seen).includes(KEY) && host.seen.every((r) => r.method === "GET"));
     ok("no error and no broken content policy with AI", errs.length === 0, [...new Set(errs)].join("\n"));
     await c.close();

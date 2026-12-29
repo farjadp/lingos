@@ -14,4 +14,8 @@ export function uid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** The learner's own things have a plain random id. Ids from the admin have a prefix or a readable name. */
+const OWN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isReadyDeck = (id: string) => !OWN.test(id);
+
 export const nowIso = () => new Date().toISOString();

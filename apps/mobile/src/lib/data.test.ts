@@ -276,6 +276,26 @@ describe("mobile data", () => {
       await data.restoreAll(next, backup(s));
       expect([next.all("situations"), next.get("meta", "hidden")?.value]).toEqual([[], deleted]);
     });
+    it("a second wipe does not count held back items as deleted, and keeps what was hidden", async () => {
+      const { s } = await open();
+      await data.startContent(s, older);
+      const card = s.all("cards")[0]?.id ?? "card-gone";
+      await s.mutate((tx) => tx.put("meta", { key: "hidden", value: [card] }));
+      await data.wipeAll(s);
+      const deleted = s.get("meta", "hidden")?.value as string[];
+      expect(deleted).toEqual([card, ...[...older.situation, ...older.deck].map((x) => x.id)]);
+      await data.startContent(s);
+      await data.wipeAll(s);
+      expect(s.get("meta", "hidden")?.value).toEqual(deleted);
+    });
+    it("a wipe before the first content hides nothing: the app's items stay away, a server can bring its own", async () => {
+      const { s } = await open();
+      await data.wipeAll(s);
+      await data.startContent(s);
+      expect([s.all("situations"), s.get("meta", "hidden")?.value]).toEqual([[], []]);
+      await data.applyContent(s, DEFAULT_CONTENT, "server");
+      expect(s.all("situations")).toHaveLength(DEFAULT_CONTENT.situation.length);
+    });
     it("a first start that cannot be saved is an error", async () => {
       const { s, ctl } = await open();
       ctl.failOn = "INSERT";

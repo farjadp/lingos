@@ -60,17 +60,36 @@ jobs:
         run: npm run build
       - run: npm run e2e:static -w apps/web
 
+  # Not part of `npm test`: these tests run Cloudflare's own runtime and need a newer Node.js than the rest.
+  sync-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:worker -w apps/server
+      - run: npm run build
+      - name: Pack the server with the learner app, without publishing
+        run: npx wrangler deploy --dry-run
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
   # The name that main requires before a merge. It always runs, because GitHub counts a skipped check as passed.
   check:
-    needs: [code, learner]
+    needs: [code, learner, sync-server]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$CODE" = success && test "$LEARNER" = success
+      - run: test "$CODE" = success && test "$LEARNER" = success && test "$SYNC_SERVER" = success
         env:
           CODE: ${{ needs.code.result }}
           LEARNER: ${{ needs.learner.result }}
+          SYNC_SERVER: ${{ needs.sync-server.result }}
 
   docker:
     runs-on: ubuntu-latest

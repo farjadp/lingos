@@ -1,7 +1,7 @@
 import { DEFAULT_CONTENT } from "../default-content";
 import { myWord } from "../mywords";
 import { newFsrsState, reviewCard, type Grade } from "../scheduler";
-import { planSync } from "../sync";
+import { hiddenByWipe, planSync } from "../sync";
 import type { Attempt, Card, Deck, ErrorOccurrence, ErrorPattern, Exercise, Meta, ReviewEvent, Situation } from "../types";
 import { acknowledge, parseRecord, pendingRecords, recordKey, renameDevice, syncDevice, toSet, type DeviceRows, type MissingAnswer, type SyncRecord, type SyncResult, type SyncState } from "./index";
 import { NO_READY } from "./record";
@@ -72,8 +72,9 @@ export class Device {
   }
   /** "Delete everything" as both apps do it. Only the phone app sets the last mark. */
   wipe(phone = true) {
+    const hidden = hiddenByWipe({ situations: this.list("situations"), decks: this.list("decks"), cards: this.list("cards"), hidden: this.ids("hidden") });
     this.rows = {};
-    this.setMeta("hidden", [...DEFAULT_CONTENT.situation, ...DEFAULT_CONTENT.deck].map((x) => x.id));
+    this.setMeta("hidden", hidden);
     if (phone) this.setMeta(NO_READY, true);
   }
   iso = () => new Date(this.now).toISOString();

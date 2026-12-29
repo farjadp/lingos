@@ -41,10 +41,12 @@ self.addEventListener("activate", (e) => e.waitUntil((async () => {
 })()));
 
 self.addEventListener("message", (e) => {
-  if (e.data?.do !== "use-now") return;
+  // A page of the first static build sends only the words. It waits for four seconds after the answer, so two are safe.
+  const until = e.data === "use-now" ? Date.now() + 2000 : e.data?.do === "use-now" ? e.data.until : 0;
+  if (!until) return;
   // Another window may hold an answer that is not saved, and the data has one version at a time.
   // After `until` the page goes on with the old version, and the learner may be writing in it.
-  const may = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).length <= 1 && Date.now() < e.data.until;
+  const may = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).length <= 1 && Date.now() < until;
   e.waitUntil((async () => {
     const yes = await may();
     e.ports[0]?.postMessage(yes ? "yes" : "no");

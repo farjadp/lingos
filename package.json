@@ -20,5 +20,11 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },
+  "cloudflare": {
+    "bindings": {
+      "SETUP_CODE": { "description": "The setup code from the LingOS app. **First change the Worker name** on this page: replace `add-random-letters` with eight random letters, so that nobody can guess your address. نام Worker را هم عوض کن: به جای `add-random-letters` هشت حرف تصادفی بگذار." },
+      "MAX_BYTES": { "description": "Where the server stops by itself. Leave it as it is. لازم نیست عوض شود." }
+    }
+  },
   "devDependencies": { "toqr": "^0.1.1" }
 }

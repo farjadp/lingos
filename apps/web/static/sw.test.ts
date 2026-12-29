@@ -21,8 +21,8 @@ function worker({ urgent = false } = {}) {
   return {
     w, answers,
     install: () => on.install({ waitUntil() {} }),
-    /** The page waits for four seconds. */
-    ask: () => on.message({ data: { do: "use-now", until: Date.now() + 4000 }, ports: [{ postMessage: (x: string) => answers.push(x) }], waitUntil() {} }),
+    /** The page waits for four seconds. A page of the first static build sends only the words. */
+    ask: (data: unknown = { do: "use-now", until: Date.now() + 4000 }) => on.message({ data, ports: [{ postMessage: (x: string) => answers.push(x) }], waitUntil() {} }),
   };
 }
 beforeEach(() => { vi.useFakeTimers(); });
@@ -61,6 +61,25 @@ it("says no when two windows are open", async () => {
   const s = worker();
   s.w.windows = 2;
   s.ask();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect([s.answers, s.w.asked]).toEqual([["no"], 0]);
+});
+
+it("takes over from a page of the first static build, for a short time only", async () => {
+  const s = worker();
+  s.ask("use-now");
+  await vi.advanceTimersByTimeAsync(2000);
+  const asked = s.w.asked;
+  expect(s.answers).toEqual(["yes"]);
+  expect(asked).toBeGreaterThan(1);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(s.w.asked).toBe(asked);
+});
+
+it("says no to such a page too when two windows are open", async () => {
+  const s = worker();
+  s.w.windows = 2;
+  s.ask("use-now");
   await vi.advanceTimersByTimeAsync(60_000);
   expect([s.answers, s.w.asked]).toEqual([["no"], 0]);
 });
