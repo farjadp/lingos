@@ -122,6 +122,8 @@ try {
   await p.click("button:has-text('افزودن واژه')");
   await p.waitForSelector("text=اضافه شد");
 
+  /** The question takes a yes only after a moment. A press before that says nothing. */
+  const canAnswer = (p, name) => until(() => box(p).getByRole("button", { name, exact: true }).isEnabled());
   /** Opens the page fresh and asks. `press` is how the button is pressed. */
   const start = async (c, press = (b) => b.click()) => {
     await p.goto(B + c.at);
@@ -153,7 +155,7 @@ try {
     const named = await box(p).evaluate((d) => !!document.getElementById(d.getAttribute("aria-labelledby"))?.textContent && (!d.hasAttribute("aria-describedby") || !!document.getElementById(d.getAttribute("aria-describedby"))?.textContent) && d.matches(":modal"));
     ok(`${c.name}: a named modal question, and the focus is on "no"`, named && focus === "نه");
     if (shots) await p.waitForTimeout(600).then(() => p.screenshot({ path: path.join(shots, `ask-${CASES.indexOf(c)}.png`) }));
-    await p.waitForTimeout(700);
+    await canAnswer(p, c.yes);
     await same("no answer");
     for (let i = 0; i < 5; i++) {
       await p.keyboard.press("Tab");
@@ -183,8 +185,19 @@ try {
       await same("double click");
       if ((await box(p).count()) !== 1) bad.push("a double click closes or doubles the question");
       await p.keyboard.press("Escape");
-      await start(c, (b) => b.evaluate((x) => { x.click(); x.click(); x.click(); }));
-      if (await box(p).getByRole("button", { name: c.yes, exact: true }).isEnabled()) bad.push("yes is ready too early");
+      // Read in the page at the moment the question appears, so a slow computer cannot be late.
+      let early = true;
+      await start(c, async (b) => {
+        early = await b.evaluate((x, name) => new Promise((done) => {
+          const o = new MutationObserver(() => {
+            const it = [...document.querySelectorAll("dialog[role=alertdialog] button")].find((y) => y.textContent === name);
+            if (it) { o.disconnect(); done(!it.disabled); }
+          });
+          o.observe(document.body, { childList: true, subtree: true });
+          x.click(); x.click(); x.click();
+        }), c.yes);
+      });
+      if (early) bad.push("yes is ready too early");
       await same("three presses in one moment");
       await p.keyboard.press("Escape");
       await closed("Escape after three presses");
@@ -193,7 +206,7 @@ try {
     }
 
     await start(c);
-    await p.waitForTimeout(600);
+    await canAnswer(p, c.yes);
     await p.mouse.click(5, 5);
     await closed("outside");
     await same("a press outside");
@@ -216,10 +229,15 @@ try {
     ok(`${c.name}: every other way deletes nothing ${bad.join(" | ")}`, bad.length === 0);
 
     await start(c);
-    await p.waitForTimeout(600);
+    await canAnswer(p, c.yes);
+    if (c.name === "a full wipe") await p.evaluate(() => {
+      localStorage.setItem("lingos-access-key", "sk-test-not-a-real-key-0002");
+      sessionStorage.setItem("lingos:card", JSON.stringify({ front: "typed before" }));
+    });
     await box(p).getByRole("button", { name: c.yes, exact: true }).evaluate((b) => { b.click(); b.click(); });
     ok(`${c.name}: a yes does it, once`, (await until(async () => c.gone(await rows(p)))) && (await box(p).count()) === 0);
   }
+  ok("a full wipe also removes the key and the last typed card", await until(() => p.evaluate(() => ![...Object.keys(localStorage), ...Object.keys(sessionStorage)].some((k) => k.startsWith("lingos")))));
   ok("a wiped browser stays empty after a reload", await p.reload().then(() => p.waitForSelector("text=۰ کارت")).then(() => true));
   await p.context().close();
 

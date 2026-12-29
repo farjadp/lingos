@@ -213,7 +213,6 @@ try {
     ok("after a no, nothing is sent and the text stays", await s.getByText("چیزی فرستاده نشد").first().waitFor().then(() => true, () => false) && got.length === 0 && await s.locator("textarea").first().inputValue() === "فردا ببینیم همو؟");
     await translate();
     await box.waitFor();
-    await s.waitForTimeout(600);
     await box.getByRole("button", { name: "اجازه می‌دهم" }).click();
     ok("after a yes, the answer comes", await s.getByText("Could we meet tomorrow?").first().waitFor().then(() => true, () => false));
     const sent = got.at(-1);
@@ -238,6 +237,17 @@ try {
     await s.goto(`${B}/settings`);
     await s.getByRole("button", { name: "پاک کردن کلید" }).click();
     ok("the key can be removed", (await places()) === "false,false");
+    for (const stays of [true, false]) {
+      await s.getByLabel("در این مرورگر بماند").setChecked(stays);
+      await s.locator("#ai-key").fill(KEY);
+      await s.getByRole("button", { name: "بررسی و ذخیره" }).click();
+      await s.getByText("کلید درست بود و ذخیره شد.").waitFor();
+      const had = await places();
+      await s.getByRole("button", { name: "پاک کردن دادهٔ این مرورگر" }).click();
+      await s.getByRole("alertdialog").getByRole("button", { name: "پاک کن", exact: true }).click();
+      await s.getByText("همه چیز از این مرورگر پاک شد").waitFor();
+      ok(`"erase everything" removes the key too (${stays ? "kept in this browser" : "this visit"})`, had === `${!stays},${stays}` && (await places()) === "false,false" && (await s.getByText("کلید ذخیره‌شده").count()) === 0);
+    }
     ok("the key was never sent to the file host", !JSON.stringify(host.seen).includes(KEY) && host.seen.every((r) => r.method === "GET"));
     ok("no error and no broken content policy with AI", errs.length === 0, [...new Set(errs)].join("\n"));
     await c.close();
@@ -345,6 +355,7 @@ try {
     await saved(a);
     await until(async () => (await db(a)).exercises.length > 0);
     await db(a, SEED);
+    const png2 = readFileSync(path.join(OUT, "icon-192.png"));
     const [first, second] = (await db(a)).exercises;
     await a.goto(`${B}/practice/run?id=${first.id}`);
     await a.locator("#answer").fill("An answer from the old version.");
@@ -373,6 +384,45 @@ try {
     await q.waitFor();
     await q.getByRole("button", { name: "صبر کن" }).click();
     ok("with unsaved text, it asks first, and a no keeps everything", await a.locator("#answer").inputValue() === "Not finished yet" && await a.evaluate(() => window.same === true));
+
+    // Work that is in no text field. Each one alone must bring the question.
+    const w = await u.newPage();
+    w.on("dialog", (d) => d.dismiss());
+    await w.addInitScript(() => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; });
+    const asks = async () => {
+      await w.getByRole("button", { name: "همین حالا تازه کن" }).click();
+      const came = await w.locator("dialog[open]").waitFor({ timeout: 5000 }).then(() => true, () => false);
+      if (came) await w.locator("dialog[open]").getByRole("button", { name: "صبر کن" }).click();
+      return came;
+    };
+    const image = { name: "a.png", mimeType: "image/png", buffer: png2 };
+    await w.goto(`${B}/photo`);
+    await w.locator("#photo").waitFor({ state: "attached" });
+    ok("with nothing unsaved, it does not ask", !(await asks()));
+    await w.locator("#photo").setInputFiles(image);
+    await w.locator("img.photo").waitFor();
+    ok("a chosen photo: it asks first, and a no keeps it", await asks() && await w.locator("img.photo").isVisible());
+    await w.evaluate(() => localStorage.setItem("lingos-own-ai", JSON.stringify({ service: "openai", key: "sk-test-not-a-real-key-0003", models: { chat: "m", analysis: "m", vision: "m", voice: "m" }, agreed: true })));
+    await u.route(/^https:\/\/api\.openai\.com\//, (r) => r.fulfill({ status: r.request().method() === "OPTIONS" ? 204 : 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "content-type": "application/json" },
+      body: r.request().url().endsWith("/models") ? JSON.stringify({ data: [{ id: "gpt-6.3-astra" }] }) : JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ summaryFa: "یک لیوان.", textEn: null, words: [{ en: "mug", fa: "لیوان", example: null }] }) } }] }) }));
+    await w.getByRole("button", { name: "ارسال عکس" }).click();
+    await w.getByRole("checkbox").check();
+    ok("an AI answer with a ticked word: it asks first, and a no keeps it", await asks() && await w.getByRole("checkbox").isChecked());
+    await w.evaluate(() => localStorage.removeItem("lingos-own-ai"));
+    await w.goto(`${B}/decks/card`);
+    await w.locator("#front").waitFor();
+    ok("an empty new card does not ask", !(await asks()));
+    await w.locator("form.editor input[type=file][accept*=image]").setInputFiles(image);
+    await w.locator(".thumbs img").waitFor();
+    ok("a picture on a new card: it asks first, and a no keeps it", await asks() && await w.locator(".thumbs img").isVisible());
+    await w.getByRole("button", { name: "برداشتن تصویر" }).click();
+    ok("without the picture, it does not ask again", !(await asks()));
+    await w.getByRole("button", { name: "ضبط صدا برای کارت" }).click();
+    ok("a recording: it asks first, and a no keeps it", await asks() && await w.getByRole("button", { name: "پایان ضبط صدای کارت" }).isVisible());
+    await w.getByRole("button", { name: "پایان ضبط صدای کارت" }).click();
+    await w.locator(".thumbs audio").waitFor();
+    ok("a recorded sound: it asks first", await asks());
+    await w.close();
 
     const b = await u.newPage();
     await b.goto(`${B}/words`);
@@ -469,6 +519,12 @@ try {
 
     // The real switch of the build.
     const urgentOut = path.join(tmp, "urgent");
+    execFileSync("npm", ["run", "build:static"], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, LINGOS_URGENT: "1", LINGOS_STATIC_OUT: urgentOut }, stdio: "ignore", timeout: 100_000 });
+    const build = (to) => { try { execFileSync("npm", ["run", "build:static"], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, LINGOS_STATIC_OUT: to }, stdio: "ignore", timeout: 100_000 }); return true; } catch { return false; } };
+    const theirs = path.join(tmp, "theirs");
+    mkdirSync(theirs);
+    writeFileSync(path.join(theirs, "notes.txt"), "mine");
+    ok("a build never empties a folder that is not its own", !build(theirs) && readFileSync(path.join(theirs, "notes.txt"), "utf8") === "mine" && build(urgentOut));
     execFileSync("npm", ["run", "build:static"], { cwd: path.join(import.meta.dirname, ".."), env: { ...process.env, LINGOS_URGENT: "1", LINGOS_STATIC_OUT: urgentOut }, stdio: "ignore", timeout: 100_000 });
     const [plain, quick] = [OUT, urgentOut].map((d) => readFileSync(path.join(d, "sw.js"), "utf8"));
     const number = (t) => /VERSION = "(\w+)"/.exec(t)[1];
