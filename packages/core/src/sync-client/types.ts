@@ -105,7 +105,10 @@ export class SyncError extends Error {
 export interface SyncStatus {
   /** `removed`: was connected, and the server does not know this device any more. All learning data is still here. */
   connection: "none" | "connected" | "removed";
-  /** The answer to this got lost. Do the same again: it goes on from there. `restart` also goes on by itself. */
+  /**
+   * The answer to this got lost. Do the same again: it goes on from there. After `restart`, `sync` only finds out whether
+   * it had worked, and this goes away then. Until then the old connection works as before.
+   */
   unfinished?: "claim" | "restart";
   syncing: boolean;
   lastSynced?: string;

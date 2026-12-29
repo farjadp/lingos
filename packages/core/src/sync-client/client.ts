@@ -1,4 +1,4 @@
-import { acknowledge, parseRecord, pendingRecords, RecordError, recordKey, recordsOfBackup, renameDevice, syncDevice, toSet, type DeviceRows, type SyncRecord } from "../account-sync";
+import { acknowledge, parseRecord, pendingRecords, RecordError, recordKey, recordsOfBackup, renameDevice, syncDevice, toSet, type DeviceRows, type Missing, type SyncRecord } from "../account-sync";
 import { same } from "../account-sync/record";
 import { idList, metaOf } from "../account-sync/view";
 import type { Dump } from "../backup";
@@ -15,6 +15,10 @@ type On = NonNullable<Secrets["on"]>;
 type Next = NonNullable<Secrets["next"]>;
 type Connected = { server: string; on: On; key: DataKey };
 type Word = { id: string; card: Card };
+/** The secrets with a claim or restart that is not finished. */
+type Joining = Secrets & { next: Next };
+/** One sync, and what became of its answer or backup file. */
+type Run = { answer?: Answer; add?: Dump; joined?: boolean; question?: Missing; error?: SyncError };
 
 const HOUR = 3_600_000;
 /** With more small packages than this, a device joins them into one. Otherwise a new device would need a request for each. */
@@ -65,10 +69,11 @@ export class SyncClient {
     return this.alone(async () => {
       const to = address(server), code = read("setup", setupCode), old = await this.start();
       const mine = old?.next?.via === "claim" && old.server === to ? old.next : undefined;
-      const next = mine ?? (await this.nextVault("claim"));
-      if (!mine) await this.save({ v: 1, server: to, me, next });
-      await this.land({ v: 1, server: to, me, next }, !!mine, async () => {
-        const got = await askFor("claim", this.p.network, to, "POST", "/claim", { json: { setupCode: code.text, ...sendOf(next), device: me } });
+      const s: Joining = { v: 1, server: to, me, next: mine ?? (await this.nextVault("claim")) };
+      if (mine && (await this.landed(s))) return;
+      if (!mine) await this.save(s);
+      await this.land(s, async () => {
+        const got = await askFor("claim", this.p.network, to, "POST", "/claim", { json: { setupCode: code.text, ...sendOf(s.next), device: me } });
         return { token: got.token, known: got.recoveryVersion };
       });
     });
@@ -180,6 +185,9 @@ export class SyncClient {
    *
    * Call `sync` first. When something would be lost, nothing happens and the answer names it: show it, then call this with
    * `anyway`. Undefined means done. Then show `recoveryCode()`.
+   *
+   * After an error it may have worked or not. `sync` finds out, and never sends it again. As long as `status.unfinished`
+   * says `restart`, it has not worked: call this again, first without `anyway`, because others may have sent newer work.
    */
   restart(anyway = false): Promise<ReturnType<typeof lostByRestart> | undefined> {
     return this.act(async (c, finished) => {
@@ -194,9 +202,14 @@ export class SyncClient {
         { seen: saved.seen, due: saved.due, skipped: saved.skipped.map((x) => x.seq), files: rows.wanted.map((id) => [id, rows.here.has(id)] as const) }, { packages, words },
       );
       if (!lost.safe && !anyway) return lost;
-      const s = (await this.secrets())!, next = await this.nextVault("restart");
-      await this.save({ ...s, next });
-      await this.restarted({ ...s, next }, false);
+      const secrets = (await this.secrets())!;
+      // The same keys as the last time, because that request may still arrive.
+      const s: Joining = { ...secrets, next: secrets.next ?? (await this.nextVault("restart")) };
+      await this.save(s);
+      await this.land(s, async () => {
+        const got = await askFor("restart", this.p.network, s.server, "POST", "/restart", { ...way(c), json: sendOf(s.next) });
+        return { token: got.token, known: got.recoveryVersion };
+      });
       return undefined;
     });
   }
@@ -211,9 +224,19 @@ export class SyncClient {
   answer(a: Answer): Promise<SyncStatus> {
     return this.run({ answer: a });
   }
-  /** Joins a backup file with this device, in place of replacing everything. Read it with `parseBackup`. */
-  addBackup(add: Dump): Promise<SyncStatus> {
-    return this.run({ add });
+  /**
+   * Joins a backup file with this device, in place of replacing everything. Read it with `parseBackup`.
+   *
+   * Undefined: it is joined and saved here. It travels with this sync or a later one; `status` tells.
+   * A question: nothing is joined, because things are gone here. Ask, then call this again with the file and the answer.
+   * An error: nothing is joined.
+   */
+  async addBackup(add: Dump, answer?: Answer): Promise<Missing | undefined> {
+    const o: Run = { add, answer };
+    await this.run(o);
+    if (o.joined) return undefined;
+    if (o.question) return o.question;
+    throw o.error ?? new SyncError("server_busy");
   }
 
   async status(): Promise<SyncStatus> {
@@ -232,19 +255,22 @@ export class SyncClient {
     return this.alone(async () => void (await this.change((b) => ({ ...b, conflicts: [] }))));
   }
 
-  private run(o: { answer?: Answer; add?: Dump } = {}): Promise<SyncStatus> {
+  private run(o: Run = {}): Promise<SyncStatus> {
     if (this.running && !o.answer && !o.add) return this.running;
     const now: Promise<SyncStatus> = this.alone(async () => {
-      const idle = !(await this.connected()) || (this.retryAt && this.p.now() < this.retryAt);
+      const off = !(await this.connected()), idle = off || (this.retryAt && this.p.now() < this.retryAt);
       try {
-        if (idle) return;
+        if (idle) {
+          o.error = new SyncError(off ? "not_connected" : "daily_limit");
+          return;
+        }
         this.running = now;
         this.problem = this.retryAt = undefined;
         await this.tell();
-        await this.finishRestart();
-        await this.round(o.answer, o.add);
+        await this.connectedDo(() => this.round(o));
       } catch (e) {
-        await this.failed(e);
+        this.failed(e);
+        o.error = new SyncError(this.problem!);
       } finally {
         this.running = undefined;
         if (!idle) await this.tell();
@@ -254,7 +280,8 @@ export class SyncClient {
     return now;
   }
 
-  private async round(answer?: Answer, add?: Dump): Promise<void> {
+  private async round(o: Run): Promise<void> {
+    const { answer, add } = o;
     let c = await this.need();
     // Words first and the devices after them: the other way round, an extension connected in between would look removed.
     const waiting = await this.readWords(c);
@@ -297,7 +324,11 @@ export class SyncClient {
         c = await this.need();
         continue;
       }
-      if (got.r.confirm) return;
+      if (got.r.confirm) {
+        o.question = got.r.confirm;
+        return;
+      }
+      o.joined = true;
       if (got.restored) await this.p.db.applyContent();
       break;
     }
@@ -556,22 +587,32 @@ export class SyncClient {
   private act<T>(work: (c: Connected, finished: boolean) => Promise<T>): Promise<T> {
     return this.alone(async () => {
       try {
-        const finished = await this.finishRestart();
-        return await work(await this.need(), finished);
-      } catch (e) {
-        if (e instanceof SyncError && e.code === "not_connected") await this.removed();
-        throw e;
+        return await this.connectedDo(async (finished) => work(await this.need(), finished));
       } finally {
         await this.tell();
       }
     });
   }
-  private async failed(e: unknown): Promise<void> {
+  /**
+   * First asks whether a restart had worked whose answer got lost. The request can also arrive while `work` runs. Then
+   * the server does not know the old token any more, so it asks once more before it deletes a key.
+   */
+  private async connectedDo<T>(work: (finished: boolean) => Promise<T>): Promise<T> {
+    const finished = await this.finishRestart();
+    try {
+      return await work(finished);
+    } catch (e) {
+      if (!(e instanceof SyncError) || e.code !== "not_connected") throw e;
+      if (await this.finishRestart()) return work(true);
+      await this.removed();
+      throw e;
+    }
+  }
+  private failed(e: unknown): void {
     if (!(e instanceof SyncError) && !(e instanceof BoxError)) throw e;
     this.problem = e.code;
     if (e.code === "daily_limit") this.retryAt = nextDay(this.p.now());
     if (e.code === "server_full") this.storage = "full";
-    if (e.code === "not_connected") await this.removed();
   }
   private tell = async () => this.p.onStatus?.(await this.status());
 
@@ -685,46 +726,44 @@ export class SyncClient {
     return { via, key: toBase64url(key), code: code.text, ...send };
   }
 
+  /** Only asks. The old connection stays in use until the restart has worked, and only the button sends it again. */
   private async finishRestart(): Promise<boolean> {
     const s = await this.connected();
-    if (s?.next?.via !== "restart") return false;
-    await this.restarted(s, true);
-    return true;
+    return s?.next?.via === "restart" && this.landed(s as Joining);
   }
-  private restarted = (s: Secrets, again: boolean) => this.land(s, again, async () => {
-    const got = await askFor("restart", this.p.network, s.server, "POST", "/restart", { token: s.on!.token, vault: s.on!.vaultId, json: sendOf(s.next!) });
-    return { token: got.token, known: got.recoveryVersion };
-  });
 
-  /**
-   * Finishes a claim or a restart. `again`: the first answer got lost, so ask with the new recovery code whether it had
-   * worked, and only when the server does not know that code, send it again. The saved key goes only when the server has
-   * clearly said no.
-   */
-  private async land(s: Secrets, again: boolean, go: () => Promise<{ token: string; known: number }>): Promise<void> {
-    const next = s.next!, code = read("recovery", next.code);
-    const old = again
-      ? await askFor("recover", this.p.network, s.server, "POST", "/recover", { json: { recoveryProof: next.recoveryProof, device: s.me } })
-        .catch((e) => { if (e instanceof SyncError && e.code === "not_allowed") return undefined; throw e; })
-      : undefined;
-    let got: { token: string; known: number };
-    try {
-      got = old ? { token: old.token, known: old.recoveryVersion } : await go();
-    } catch (e) {
-      const no = e instanceof SyncError && ["invalid", "not_allowed", "already_set_up", "vault_changed"].includes(e.code);
-      if (no && next.via === "claim") await this.p.secrets.clear();
-      else if (no) await this.save({ ...s, next: undefined });
-      throw e;
-    }
-    await this.save({
-      v: 1, server: s.server, me: s.me, code: code.text,
-      on: { vaultId: next.vaultId, key: next.key, token: got.token, device: s.on?.device ?? this.deviceId(), known: got.known },
-    });
-    await this.joined();
-    if (!old) return;
+  /** Whether a claim or restart had worked although its answer got lost: only then the server knows its recovery code. */
+  private async landed(s: Joining): Promise<boolean> {
+    const got = await askFor("recover", this.p.network, s.server, "POST", "/recover", { json: { recoveryProof: s.next.recoveryProof, device: s.me } })
+      .catch((e) => { if (e instanceof SyncError && e.code === "not_allowed") return undefined; throw e; });
+    if (!got) return false;
+    await this.moveIn(s, got.token, got.recoveryVersion);
     // Nobody else had this code, so every other row is this device before the answer got lost.
     const c = await this.need();
     for (const d of (await this.me(c)).devices) if (!d.current) await this.remove(c, d.id);
+    return true;
+  }
+
+  /**
+   * Sends a claim or a restart. The new keys are saved already, and go only when the server has clearly said no, and does
+   * not know them either: the same request may have arrived twice.
+   */
+  private async land(s: Joining, go: () => Promise<{ token: string; known: number }>): Promise<void> {
+    let got: { token: string; known: number };
+    try {
+      got = await go();
+    } catch (e) {
+      if (!(e instanceof SyncError) || !["invalid", "not_allowed", "already_set_up", "vault_changed"].includes(e.code)) throw e;
+      if (await this.landed(s)) return;
+      if (s.next.via === "claim") await this.p.secrets.clear();
+      else await this.save({ ...s, next: undefined });
+      throw e;
+    }
+    await this.moveIn(s, got.token, got.known);
+  }
+  private async moveIn({ server, me, on, next }: Joining, token: string, known: number): Promise<void> {
+    await this.save({ v: 1, server, me, code: next.code, on: { vaultId: next.vaultId, key: next.key, token, device: on?.device ?? this.deviceId(), known } });
+    await this.joined();
   }
 }
 
