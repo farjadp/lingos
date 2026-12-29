@@ -1,8 +1,10 @@
-/* Keeps this version of the app for use without a connection. The build fills in the three values.
+/* Keeps this version of the app for use without a connection. The build fills in the four values.
  * It holds only the app's own files. It never answers for /api/ and never sees what the learner writes. */
 const VERSION = "__VERSION__";
 const MAIN = "__MAIN__";
 const FILES = ["__FILES__"];
+/** Built with LINGOS_URGENT=1: this version does not wait, and open pages load again. Text that is not saved is lost. */
+const URGENT = "__URGENT__";
 const CACHE = `lingos-${VERSION}`;
 
 /** All files of one version, or nothing. A host can be in the middle of an update, or answer with a page for a missing file. */
@@ -21,12 +23,21 @@ async function save() {
     throw e;
   }
 }
-self.addEventListener("install", (e) => e.waitUntil(save()));
+/** Take the place of the old version now. Chrome loses this request when it stops the old worker at the same moment: the new
+ * version then waits, and the next opening hangs. So it asks again. */
+function takePlace() {
+  for (const ms of [500, 1500, 4000, 10_000]) setTimeout(() => self.registration.waiting && self.skipWaiting(), ms);
+  return self.skipWaiting();
+}
+self.addEventListener("install", (e) => e.waitUntil(save().then(() => URGENT && takePlace())));
 
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
   const old = (await caches.keys()).filter((k) => k.startsWith("lingos-") && k !== CACHE);
   await Promise.all(old.map((k) => caches.delete(k)));
   await self.clients.claim();
+  // Done here and not in the page, because the old page may not run at all. Not awaited: the new page waits for this to end.
+  if (URGENT && old.length)
+    for (const w of await self.clients.matchAll({ type: "window" })) w.navigate(w.url.split("#")[0]).catch(() => {});
 })()));
 
 self.addEventListener("message", (e) => {
@@ -35,7 +46,7 @@ self.addEventListener("message", (e) => {
     // Another window may hold an answer that is not saved, and the data has one version at a time.
     const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     e.ports[0]?.postMessage(open.length > 1 ? "no" : "yes");
-    if (open.length <= 1) await self.skipWaiting();
+    if (open.length <= 1) await takePlace();
   })());
 });
 

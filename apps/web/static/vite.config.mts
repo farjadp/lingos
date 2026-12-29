@@ -8,6 +8,8 @@ import { DEFAULT_CONTENT } from "../../../packages/core/src/default-content";
 /** The learner app as plain files, for any https address of its own. See README.md here. */
 
 const here = (...p: string[]) => path.join(import.meta.dirname, ...p);
+/** A repair that cannot wait. See "Emergency" in README.md. */
+const urgent = process.env.LINGOS_URGENT === "1";
 const out = path.resolve(process.env.LINGOS_STATIC_OUT ?? here("../build/out"));
 
 /** Nothing but this address and the three AI services. No inline script and no inline style sheet.
@@ -92,12 +94,13 @@ function plainFiles(): Plugin {
       const files = walk(out).map((f) => `/${path.relative(out, f).split(path.sep).join("/")}`)
         .filter((f) => !/^\/(_headers|sw\.js|favicon\.ico|api\/.*)$|\.map$|(cyrillic|greek|vietnamese)/.test(f)).sort();
       const template = readFileSync(here("sw.js"), "utf8");
-      const hash = createHash("sha256").update(template);
+      const hash = createHash("sha256").update(template).update(String(urgent));
       for (const f of files) hash.update(f).update(readFileSync(path.join(out, f)));
-      const sw = template.replace("__VERSION__", hash.digest("hex").slice(0, 16)).replace("__MAIN__", main)
+      const sw = template.replace("__VERSION__", hash.digest("hex").slice(0, 16)).replace("__MAIN__", main).replace('"__URGENT__"', String(urgent))
         // Hosts send /index.html to /, and a redirected answer cannot open a page.
         .replace('["__FILES__"]', JSON.stringify(files.map((f) => (f === "/index.html" ? "/" : f))));
       writeFileSync(path.join(out, "sw.js"), sw);
+      if (urgent) this.warn("Urgent build: open pages will load again, and text that is not saved is lost.");
       // One page for each address, for hosts that cannot send every address to index.html.
       for (const f of walk(here("../src/app/(learner)")).filter((f) => f.endsWith(`${path.sep}page.tsx`))) {
         const route = path.relative(here("../src/app/(learner)"), path.dirname(f));

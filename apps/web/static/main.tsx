@@ -7,7 +7,8 @@ import { createRoot } from "react-dom/client";
 import Shell from "@/components/Shell";
 import { Link, usePathname } from "@/lib/nav";
 import { screens } from "./screens";
-import { keepOffline, startWithNewest, UpdateNotice } from "./update";
+import { broken } from "./start";
+import { keepOffline, UpdateNotice } from "./update";
 
 function Missing() {
   return (
@@ -39,20 +40,5 @@ function App() {
   );
 }
 
-function broken() {
-  const box = document.createElement("main");
-  box.className = "page";
-  document.body.replaceChildren(box);
-  createRoot(box).render(
-    <div className="card">
-      <h1>مشکلی پیش آمد</h1>
-      <p>چیزهایی که ذخیره کرده‌ای سر جایشان است.</p>
-      <button className="btn" onClick={() => { history.replaceState(null, "", "/"); location.reload(); }}>باز کردن دوباره</button>
-    </div>,
-  );
-}
-
-if (!(await startWithNewest())) {
-  createRoot(document.getElementById("root")!, { onUncaughtError: (e) => { console.error(e); broken(); } }).render(<App />);
-  keepOffline().catch(() => {});
-}
+createRoot(document.getElementById("root")!, { onUncaughtError: (e) => { console.error(e); broken(); } }).render(<App />);
+keepOffline().catch(() => {});

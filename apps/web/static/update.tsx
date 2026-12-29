@@ -1,9 +1,10 @@
 import { useState, useSyncExternalStore } from "react";
 import { ask } from "@/lib/ask";
+import { takeOver } from "./start";
 
 /**
  * A new version waits until it can take over without breaking an open page. It starts when the app is opened again,
- * or when the learner presses the button. A page never reloads by itself after it is shown.
+ * or when the learner presses the button. A page never reloads by itself after it is shown, except for an urgent build (README.md).
  */
 
 const HOUR = 3_600_000;
@@ -12,28 +13,6 @@ const views = new Set<() => void>();
 function found(w: ServiceWorker | null) {
   waiting = w;
   views.forEach((f) => f());
-}
-const within = <T,>(ms: number, p: Promise<T>, late: T) => Promise.race([p, new Promise<T>((r) => setTimeout(() => r(late), ms))]);
-
-/** False: another window is open, or there was no answer. Then the old version goes on. */
-async function takeOver(w: ServiceWorker): Promise<boolean> {
-  const line = new MessageChannel();
-  const answer = new Promise<boolean>((done) => { line.port1.onmessage = (e) => done(e.data === "yes"); });
-  const changed = new Promise<boolean>((done) => navigator.serviceWorker.addEventListener("controllerchange", () => done(true), { once: true }));
-  w.postMessage("use-now", [line.port2]);
-  return (await within(2000, answer, false)) && (await within(4000, changed, false));
-}
-
-/** Before the first screen, when there is nothing to lose yet. True: the page is loading again. */
-export async function startWithNewest(): Promise<boolean> {
-  try {
-    const w = (await navigator.serviceWorker?.getRegistration())?.waiting;
-    if (!w || !(await takeOver(w))) return false;
-    location.reload();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Saves the app for use without a connection, and looks for a new version now and then. */
