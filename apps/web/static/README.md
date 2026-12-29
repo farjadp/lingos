@@ -11,7 +11,7 @@ The same learner screens as the server version, without Next.js, a database or t
 
 ## Content
 
-Export the content in the admin panel, then run `node apps/web/static/content.mjs <exported file>`. It writes the published items to `static/content.json`, and the build puts them at `/api/content`, where the phone app reads them too. Without that file, the build uses the starter content of `packages/core`. Git ignores the file, because this repository is public.
+Export the content in the admin panel, then run `node apps/web/static/content.mjs <exported file>`. It writes the published items to `static/content.json`, and the build puts them at `/api/content`, where the phone app reads them too. A file with a wrong shape stops the build and an earlier build stays. Without that file, the build uses the starter content of `packages/core`. Git ignores the file, because this repository is public.
 
 Before you move from the server to the static app, build it with your own `content.json`. If not, ready-made items that you have not used yet disappear, and come back only when the server is used again.
 
