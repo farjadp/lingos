@@ -1,5 +1,5 @@
-import { makeDump, TABLES, type Dump } from "@lingos/core";
-import { applyContent, hide, NO_READY } from "./content";
+import { hiddenByWipe, makeDump, TABLES, type Dump } from "@lingos/core";
+import { applyContent, hiddenIds, NO_READY } from "./content";
 import { db } from "./db";
 import { forget, tellWiped } from "./wiped";
 
@@ -38,10 +38,10 @@ export async function restoreAll(d: Dump) {
  */
 export async function wipeAll() {
   await db.transaction("rw", db.tables, async () => {
-    const content = (await db.cache.get("content"))?.value;
-    const ids = content ? [...content.situation, ...content.deck].map((x) => x.id) : [];
+    const [situations, decks, cards, before] = await Promise.all([db.situations.toArray(), db.decks.toArray(), db.cards.toArray(), hiddenIds()]);
+    const hidden = hiddenByWipe({ situations, decks, cards, hidden: before });
     for (const t of TABLES) await db.table(t).clear();
-    await hide(...ids);
+    await db.meta.put({ key: "hidden", value: hidden });
     await db.meta.put({ key: NO_READY, value: true });
   });
   forget();

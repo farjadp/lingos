@@ -1,8 +1,9 @@
 import type { Dump } from "../backup";
+import { isReadyDeck } from "../id";
 import { myWords } from "../mywords";
 import { isWritten, joinCell, type Conflict } from "./merge";
 import {
-  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, isReadyDeck, lacks, LOCAL_META, markOf, NO_READY, pastFor, RECORD_FORMAT, recordKey, ruleOf,
+  baseId, BIRTH, BIRTH_EDITED, cleanField, fieldsOfRow, goodId, isReady, lacks, LOCAL_META, markOf, NO_READY, pastFor, RECORD_FORMAT, recordKey, ruleOf,
   RECORD_TABLES, same, seenOf, SETTINGS, specOf, ticker,
   type Cell, type Clock, type RecordSet, type RecordTable, type Stamp, type SyncRecord,
 } from "./record";

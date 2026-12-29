@@ -32,15 +32,17 @@ const data = (p) => p.evaluate(() => new Promise((done, fail) => {
   };
 }));
 const rows = async (p) => JSON.parse(await data(p));
-const put = (p, all) => p.evaluate((all) => new Promise((done, fail) => {
+/** `gone`: ids to delete first, for each table. `null` empties the table. */
+const put = (p, all, gone) => p.evaluate(([all, gone]) => new Promise((done, fail) => {
   const q = indexedDB.open("lingos");
   q.onsuccess = () => {
-    const t = q.result.transaction(Object.keys(all), "readwrite");
+    const t = q.result.transaction(Object.keys({ ...all, ...gone }), "readwrite");
+    for (const [n, ids] of Object.entries(gone)) for (const id of ids ?? [null]) id === null ? t.objectStore(n).clear() : t.objectStore(n).delete(id);
     for (const [n, list] of Object.entries(all)) for (const r of list) t.objectStore(n).put(r);
     t.oncomplete = () => { q.result.close(); done(); };
     t.onerror = fail;
   };
-}), all);
+}), [all, gone || {}]);
 const until = async (f) => {
   for (let i = 0; i < 200; i++) {
     if (await f()) return true;
@@ -405,7 +407,7 @@ try {
     await cx.waitForSelector("text=پاک کردن دادهٔ این مرورگر");
     await until(async () => (await rows(cx)).situations.length > 0);
     // The device has an older copy, with fewer items than what comes after the wipe.
-    await put(cx, { cache: [{ key: "content", value: less, from }] });
+    await put(cx, { cache: [{ key: "content", value: less, from }] }, from === "app" && { situations: [whole.situation[0].id], decks: null, cards: null });
     await cx.click("text=پاک کردن دادهٔ این مرورگر");
     await yes(cx, "پاک کن");
     await cx.waitForSelector("text=همه چیز از این مرورگر پاک شد");
@@ -419,7 +421,13 @@ try {
     let e = await rows(cx);
     if (from === "app") {
       ok("after deleting everything, new items of the app stay away", e.situations.length + e.cards.length + e.decks.length + e.exercises.length === 0);
-      ok("and they do not count as deleted by the learner", e.meta.find((x) => x.key === "hidden").value.join() === less.situation.map((x) => x.id).join());
+      const deleted = () => e.meta.find((x) => x.key === "hidden").value.toSorted().join() === less.situation.map((x) => x.id).toSorted().join();
+      ok("and they do not count as deleted by the learner", deleted());
+      await put(cx, { meta: [{ key: "before", value: true }] });
+      await cx.click("text=پاک کردن دادهٔ این مرورگر");
+      await yes(cx, "پاک کن");
+      await until(async () => !(e = await rows(cx)).meta.some((x) => x.key === "before"));
+      ok("also not when everything is deleted again", deleted());
     }
     else ok("after deleting everything, a server still brings what is new, and nothing that was deleted",
       e.situations.map((x) => x.id).join() === whole.situation[0].id && e.decks.length === whole.deck.length);

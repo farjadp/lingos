@@ -1,3 +1,4 @@
+import { isReadyDeck } from "../id";
 import { isMine } from "../mywords";
 import { partnerSchema } from "../content";
 
@@ -322,10 +323,6 @@ export function frozenId(table: RecordTable, rowId: string, values: Record<strin
   return rowId.endsWith(tail) ? rowId : rowId + tail;
 }
 export const baseId = (id: string) => id.replace(/~[0-9a-f]{16}$/, "");
-
-/** The learner's own things have a plain random id. Ids from the admin have a prefix or a readable name. */
-const OWN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const isReadyDeck = (id: string) => !OWN.test(id);
 
 /** A thing that came from the content download, not from the learner. */
 export function isReady(r: SyncRecord): boolean {
