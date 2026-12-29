@@ -33,13 +33,18 @@ export default function RichDom({ ref, label, value, rev, en, readOnly, onText, 
   useFonts({ Vazirmatn: Vazirmatn_400Regular, "Vazirmatn-Bold": Vazirmatn_700Bold, Inter: Inter_400Regular, "Inter-Bold": Inter_700Bold });
   const box = useRef<HTMLDivElement>(null);
   const at = useRef(-1);
+  const shown = useRef("");
+  const typed = useRef(false);
   const call = useRef({ onText, onMarks, onHeight, onCaret, onMiss });
   useEffect(() => void (call.current = { onText, onMarks, onHeight, onCaret, onMiss }));
 
   const direct = (text: string) => { box.current!.dir = text.trim() ? "auto" : en ? "ltr" : "rtl"; };
   useEffect(() => {
-    if (at.current === rev) return;
+    // A page can load with the text it first had and get the newest one right after. Once the learner types, theirs stays.
+    if (at.current === rev && (typed.current || shown.current === value)) return;
     at.current = rev;
+    shown.current = value;
+    typed.current = false;
     box.current!.innerHTML = richHtml(value);
     direct(value);
   });
@@ -75,6 +80,7 @@ export default function RichDom({ ref, label, value, rev, en, readOnly, onText, 
         onInput={(e) => {
           const el = e.currentTarget;
           const text = richFromDom(el);
+          typed.current = true;
           // An empty list has no text yet, but its first bullet must stay.
           if (!text.trim() && !el.querySelector("li")) el.innerHTML = "";
           direct(text);

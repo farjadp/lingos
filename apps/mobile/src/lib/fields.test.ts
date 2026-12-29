@@ -33,4 +33,8 @@ describe("two rich fields on a phone", () => {
     front.tap();
     expect(at).toBe("front");
   });
+  it("leaving a field whose page has not loaded yet does nothing", () => {
+    // Until the page is ready, Expo's ref has no functions.
+    expect(() => moved({ front: { current: {} } }, "front", "back")).not.toThrow();
+  });
 });

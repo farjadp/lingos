@@ -44,7 +44,7 @@ const Line = () => <View style={{ width: 1, height: 24, backgroundColor: "#B9B5A
 /** The phone gives the keyboard to the web view first, then the page puts the cursor in its field. */
 const focusOn = (r?: RichRef | null) => {
   (r as { requestFocus?: () => void } | null | undefined)?.requestFocus?.();
-  r?.act("focus");
+  r?.act?.("focus");
 };
 type Boxes = Partial<Record<Side, RefObject<RichRef | null>>>;
 /** Expo fills an empty ref once, so each field that opens needs a ref of its own. */
@@ -126,7 +126,7 @@ export default function CardEditor({ word: forWord }: { word?: boolean }) {
   const act = (a: RichAction) => {
     if (at === "example" || at === "tags") return setMsg({ text: "این خانه متن ساده است. قالب را روی دو طرف کارت بزن." });
     setMsg({ text: "" });
-    boxes.current[side()]?.current?.act(a);
+    boxes.current[side()]?.current?.act?.(a);
     if (row !== "more") setRow("");
   };
   const addSound = (data: string, to: Side) => setPictures((l) => [...l, { id: uid(), data, side: to, kind: "audio" }]);
@@ -223,7 +223,8 @@ export default function CardEditor({ word: forWord }: { word?: boolean }) {
     </View>
   ));
   const box = (n: Side, label: string, en?: boolean) => (
-    <View style={{ gap: 8 }} onLayout={(e) => { tops.current[n] = e.nativeEvent.layout.y; }}>
+    // The key keeps a side with its own web view when another type puts it in another place.
+    <View key={n} style={{ gap: 8 }} onLayout={(e) => { tops.current[n] = e.nativeEvent.layout.y; }}>
       <Boxed label={label} focus={at === n} side={<>
         {mics(n, en === undefined ? ["fa", "en"] : [en ? "en" : "fa"])}
         {!edit && !isWord && <Tool small Icon={Pin} on={pins.includes(n)} label={`نگه‌داشتن ${label} برای کارت بعدی`}
